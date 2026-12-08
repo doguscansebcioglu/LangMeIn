@@ -4,7 +4,12 @@ import { Layout } from './components/Layout';
 import { useApp } from './context/AppContext';
 import { listCoursesForProfile } from './db/repository';
 import { AddLanguagePage } from './pages/AddLanguagePage';
+import { CourseHomePage } from './pages/CourseHomePage';
+import { LessonPage } from './pages/LessonPage';
+import { NewLessonPage } from './pages/NewLessonPage';
 import { OnboardingPage } from './pages/OnboardingPage';
+import { PlacementPage } from './pages/PlacementPage';
+import { ReviewPage } from './pages/ReviewPage';
 import { SettingsPage } from './pages/SettingsPage';
 
 function HomeRedirect() {
@@ -58,14 +63,6 @@ function RequireProfile({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-function PendingRoute({ label }: { label: string }) {
-  return (
-    <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center text-slate-600">
-      {label}
-    </div>
-  );
-}
-
 export function AppRoutes() {
   return (
     <Layout>
@@ -92,7 +89,7 @@ export function AppRoutes() {
           path="/course/:courseId"
           element={
             <RequireProfile>
-              <PendingRoute label="Course Home" />
+              <CourseHomePage />
             </RequireProfile>
           }
         />
@@ -100,7 +97,7 @@ export function AppRoutes() {
           path="/course/:courseId/placement"
           element={
             <RequireProfile>
-              <PendingRoute label="Placement Test" />
+              <PlacementPage />
             </RequireProfile>
           }
         />
@@ -108,7 +105,7 @@ export function AppRoutes() {
           path="/course/:courseId/new-lesson"
           element={
             <RequireProfile>
-              <PendingRoute label="New Lesson" />
+              <NewLessonPage />
             </RequireProfile>
           }
         />
@@ -116,7 +113,7 @@ export function AppRoutes() {
           path="/lesson/:lessonId"
           element={
             <RequireProfile>
-              <PendingRoute label="Lesson Runner" />
+              <LessonPage />
             </RequireProfile>
           }
         />
@@ -124,7 +121,7 @@ export function AppRoutes() {
           path="/course/:courseId/review"
           element={
             <RequireProfile>
-              <PendingRoute label="Review Session" />
+              <ReviewPage />
             </RequireProfile>
           }
         />
