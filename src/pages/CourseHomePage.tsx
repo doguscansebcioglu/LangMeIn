@@ -20,6 +20,11 @@ import {
   updateCourseLevel,
 } from '../db/repository';
 import { CEFR_LEVELS, getLanguageInfo } from '../domain/languages';
+import {
+  getProfileAiProvider,
+  getProviderDisplayName,
+  hasActiveApiKey,
+} from '../domain/aiConfig';
 import type { CefrLevel, Course, Lesson, VocabItem } from '../domain/types';
 
 export function CourseHomePage() {
@@ -121,7 +126,10 @@ export function CourseHomePage() {
   }
 
   const langInfo = getLanguageInfo(course.targetLanguage);
-  const hasApiKey = Boolean(activeProfile.apiKey);
+  const providerName = getProviderDisplayName(
+    getProfileAiProvider(activeProfile)
+  );
+  const hasApiKey = hasActiveApiKey(activeProfile);
   const canGenerate = hasApiKey && isOnline;
   const now = Date.now();
 
@@ -277,7 +285,7 @@ export function CourseHomePage() {
             <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900 flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5">
                 <KeyRound className="w-3.5 h-3.5 shrink-0" />
-                Gemini API key required
+                {providerName} API key required
               </span>
               <Link to="/settings" className="font-semibold underline">
                 Open Settings

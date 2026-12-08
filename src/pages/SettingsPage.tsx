@@ -14,16 +14,22 @@ import { exportProfileBackup, importProfileBackup } from '../db/backup';
 import {
   createProfile,
   deleteProfile,
-  updateProfileApiKey,
+  updateProfileAiSettings,
 } from '../db/repository';
+import {
+  DEFAULT_OPENROUTER_MODEL,
+  OPENROUTER_PRESET_MODELS,
+  getProfileAiProvider,
+  getProfileOpenRouterModel,
+} from '../domain/aiConfig';
 import { LANGUAGES, getLanguageInfo } from '../domain/languages';
-import type { LanguageCode } from '../domain/types';
+import type { AiProvider, LanguageCode } from '../domain/types';
 import { downloadJsonFile, readUploadedFileText } from '../utils/fileIo';
 
 export function SettingsPage() {
   const {
     db,
-    aiService,
+    getAiServiceForProvider,
     profiles,
     activeProfile,
     setActiveProfileId,
@@ -34,6 +40,9 @@ export function SettingsPage() {
   const navigate = useNavigate();
 
   const [apiKeyInput, setApiKeyInput] = useState('');
+  const [openRouterModelInput, setOpenRouterModelInput] = useState(
+    DEFAULT_OPENROUTER_MODEL
+  );
   const [validatingKey, setValidatingKey] = useState(false);
   const [keyStatus, setKeyStatus] = useState<{
     kind: 'success' | 'error';
@@ -56,6 +65,16 @@ export function SettingsPage() {
     };
   }, []);
 
+  const activeProfileId = activeProfile?.id;
+  const activeSavedModel = activeProfile?.openRouterModel;
+  useEffect(() => {
+    if (activeProfileId) {
+      setOpenRouterModelInput(
+        activeSavedModel?.trim() || DEFAULT_OPENROUTER_MODEL
+      );
+    }
+  }, [activeProfileId, activeSavedModel]);
+
   if (!activeProfile) {
     return (
       <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center">
@@ -72,6 +91,53 @@ export function SettingsPage() {
   }
 
   const profile = activeProfile;
+  const activeProvider = getProfileAiProvider(profile);
+  const currentSavedKey =
+    activeProvider === 'openrouter'
+      ? (profile.openRouterApiKey ?? null)
+      : profile.apiKey;
+  const matchedPreset = OPENROUTER_PRESET_MODELS.some(
+    (m) => m.id === openRouterModelInput.trim()
+  )
+    ? openRouterModelInput.trim()
+    : '__custom__';
+
+  async function handleSwitchProvider(nextProvider: AiProvider) {
+    if (nextProvider === activeProvider) return;
+    validationAbortRef.current?.abort();
+    setKeyStatus(null);
+    setApiKeyInput('');
+    try {
+      await updateProfileAiSettings(db, profile.id, {
+        aiProvider: nextProvider,
+      });
+      await refreshProfiles(profile.id);
+    } catch (err) {
+      setStorageError(
+        err instanceof Error ? err.message : 'Could not switch AI provider.'
+      );
+    }
+  }
+
+  async function handleSaveOpenRouterModel() {
+    const resolvedModel =
+      openRouterModelInput.trim() || DEFAULT_OPENROUTER_MODEL;
+    setOpenRouterModelInput(resolvedModel);
+    try {
+      await updateProfileAiSettings(db, profile.id, {
+        openRouterModel: resolvedModel,
+      });
+      await refreshProfiles(profile.id);
+      setKeyStatus({
+        kind: 'success',
+        message: `OpenRouter model saved: ${resolvedModel}`,
+      });
+    } catch (err) {
+      setStorageError(
+        err instanceof Error ? err.message : 'Could not save model.'
+      );
+    }
+  }
 
   async function handleValidateAndSaveKey(e: FormEvent) {
     e.preventDefault();
@@ -79,10 +145,14 @@ export function SettingsPage() {
     const controller = new AbortController();
     validationAbortRef.current = controller;
 
+    const resolvedModel =
+      openRouterModelInput.trim() || getProfileOpenRouterModel(profile);
+    const service = getAiServiceForProvider(activeProvider, resolvedModel);
+
     setValidatingKey(true);
     setKeyStatus(null);
     try {
-      const result = await aiService.validateApiKey(apiKeyInput, {
+      const result = await service.validateApiKey(apiKeyInput, {
         signal: controller.signal,
       });
       if (!result.ok) {
@@ -92,7 +162,18 @@ export function SettingsPage() {
       if (controller.signal.aborted) {
         return;
       }
-      await updateProfileApiKey(db, profile.id, apiKeyInput.trim());
+      if (activeProvider === 'openrouter') {
+        await updateProfileAiSettings(db, profile.id, {
+          aiProvider: 'openrouter',
+          openRouterApiKey: apiKeyInput.trim(),
+          openRouterModel: resolvedModel,
+        });
+      } else {
+        await updateProfileAiSettings(db, profile.id, {
+          aiProvider: 'gemini',
+          apiKey: apiKeyInput.trim(),
+        });
+      }
       await refreshProfiles(profile.id);
       setApiKeyInput('');
       setKeyStatus({
@@ -119,7 +200,13 @@ export function SettingsPage() {
   async function handleRemoveKey() {
     setKeyStatus(null);
     try {
-      await updateProfileApiKey(db, profile.id, null);
+      if (activeProvider === 'openrouter') {
+        await updateProfileAiSettings(db, profile.id, {
+          openRouterApiKey: null,
+        });
+      } else {
+        await updateProfileAiSettings(db, profile.id, { apiKey: null });
+      }
       await refreshProfiles(profile.id);
       setKeyStatus({ kind: 'success', message: 'API key removed.' });
     } catch (err) {
@@ -259,21 +346,20 @@ export function SettingsPage() {
         </button>
       </div>
 
-      {/* Gemini API Key */}
+      {/* AI Provider & API Key */}
       <section className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
               <KeyRound className="w-5 h-5 text-indigo-600" />
-              <span>Gemini API Key</span>
+              <span>AI Provider &amp; API Key</span>
             </h2>
             <p className="text-sm text-slate-600 mt-1">
-              LangMeIn calls Gemini (<code>gemini-3.8-flash</code>) directly
-              from your device. Your key is stored only in local IndexedDB and
-              excluded from backups.
+              LangMeIn calls your chosen AI provider directly from your device.
+              Keys are stored only in local IndexedDB and excluded from backups.
             </p>
           </div>
-          {profile.apiKey && (
+          {currentSavedKey && (
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 text-emerald-700 px-2.5 py-1 text-xs font-medium shrink-0">
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>Key saved on this device</span>
@@ -281,25 +367,149 @@ export function SettingsPage() {
           )}
         </div>
 
-        <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-700 space-y-1">
-          <p className="font-medium text-slate-900">
-            How to get a free Gemini key:
-          </p>
-          <p>
-            1. Open{' '}
-            <a
-              href="https://aistudio.google.com/apikey"
-              target="_blank"
-              rel="noreferrer"
-              className="text-indigo-600 underline inline-flex items-center gap-0.5"
-            >
-              Google AI Studio
-              <ExternalLink className="w-3 h-3" />
-            </a>{' '}
-            and sign in with your Google account.
-          </p>
-          <p>2. Click &ldquo;Create API key&rdquo; and paste it below.</p>
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            aria-pressed={activeProvider === 'gemini'}
+            onClick={() => void handleSwitchProvider('gemini')}
+            className={`rounded-xl border p-3 text-left transition ${
+              activeProvider === 'gemini'
+                ? 'border-indigo-600 bg-indigo-50 ring-2 ring-indigo-200'
+                : 'border-slate-200 bg-white hover:border-slate-300'
+            }`}
+          >
+            <div className="text-sm font-semibold text-slate-900">
+              Google Gemini
+            </div>
+            <div className="text-xs text-slate-500">
+              Uses <code>gemini-3.8-flash</code>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={activeProvider === 'openrouter'}
+            onClick={() => void handleSwitchProvider('openrouter')}
+            className={`rounded-xl border p-3 text-left transition ${
+              activeProvider === 'openrouter'
+                ? 'border-indigo-600 bg-indigo-50 ring-2 ring-indigo-200'
+                : 'border-slate-200 bg-white hover:border-slate-300'
+            }`}
+          >
+            <div className="text-sm font-semibold text-slate-900">
+              OpenRouter
+            </div>
+            <div className="text-xs text-slate-500">
+              100+ models · defaults to <code>openrouter/auto</code>
+            </div>
+          </button>
         </div>
+
+        {activeProvider === 'gemini' ? (
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-700 space-y-1">
+            <p className="font-medium text-slate-900">
+              How to get a free Gemini key:
+            </p>
+            <p>
+              1. Open{' '}
+              <a
+                href="https://aistudio.google.com/apikey"
+                target="_blank"
+                rel="noreferrer"
+                className="text-indigo-600 underline inline-flex items-center gap-0.5"
+              >
+                Google AI Studio
+                <ExternalLink className="w-3 h-3" />
+              </a>{' '}
+              and sign in with your Google account.
+            </p>
+            <p>2. Click &ldquo;Create API key&rdquo; and paste it below.</p>
+          </div>
+        ) : (
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-700 space-y-3">
+            <div className="space-y-1">
+              <p className="font-medium text-slate-900">
+                How to connect OpenRouter:
+              </p>
+              <p>
+                1. Create a key at{' '}
+                <a
+                  href="https://openrouter.ai/keys"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-indigo-600 underline inline-flex items-center gap-0.5"
+                >
+                  OpenRouter Keys
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+                .
+              </p>
+              <p>
+                2. Pick a model below (<code>openrouter/auto</code> works out
+                of the box, or enter any OpenRouter model ID).
+              </p>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-2.5">
+              <div>
+                <label
+                  htmlFor="openrouter-model-preset"
+                  className="block text-xs font-medium text-slate-700 mb-1"
+                >
+                  OpenRouter model preset
+                </label>
+                <select
+                  id="openrouter-model-preset"
+                  aria-label="OpenRouter model preset"
+                  value={matchedPreset}
+                  onChange={(e) => {
+                    if (e.target.value !== '__custom__') {
+                      setOpenRouterModelInput(e.target.value);
+                    }
+                  }}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                  disabled={validatingKey}
+                >
+                  {OPENROUTER_PRESET_MODELS.map((preset) => (
+                    <option key={preset.id} value={preset.id}>
+                      {preset.label} ({preset.id})
+                    </option>
+                  ))}
+                  <option value="__custom__">Custom model ID</option>
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="openrouter-model-id"
+                  className="block text-xs font-medium text-slate-700 mb-1"
+                >
+                  OpenRouter model ID
+                </label>
+                <div className="flex gap-1.5">
+                  <input
+                    id="openrouter-model-id"
+                    aria-label="OpenRouter model ID"
+                    type="text"
+                    value={openRouterModelInput}
+                    onChange={(e) => setOpenRouterModelInput(e.target.value)}
+                    placeholder="openrouter/auto"
+                    className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                    disabled={validatingKey}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveOpenRouterModel()}
+                    disabled={validatingKey}
+                    className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                  >
+                    Save model
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         {keyStatus && (
           <div
@@ -317,20 +527,24 @@ export function SettingsPage() {
         <form onSubmit={handleValidateAndSaveKey} className="space-y-3">
           <div>
             <label
-              htmlFor="gemini-api-key"
+              htmlFor="provider-api-key"
               className="block text-sm font-medium text-slate-700 mb-1"
             >
-              Gemini API key
+              {activeProvider === 'openrouter'
+                ? 'OpenRouter API key'
+                : 'Gemini API key'}
             </label>
             <input
-              id="gemini-api-key"
+              id="provider-api-key"
               type="password"
               value={apiKeyInput}
               onChange={(e) => setApiKeyInput(e.target.value)}
               placeholder={
-                profile.apiKey
+                currentSavedKey
                   ? 'Enter a new key to replace saved key'
-                  : 'Paste your Gemini API key'
+                  : activeProvider === 'openrouter'
+                    ? 'Paste your OpenRouter key (sk-or-v1-...)'
+                    : 'Paste your Gemini API key'
               }
               className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
               disabled={validatingKey}
@@ -356,7 +570,7 @@ export function SettingsPage() {
               </button>
             )}
 
-            {profile.apiKey && (
+            {currentSavedKey && (
               <button
                 type="button"
                 onClick={handleRemoveKey}

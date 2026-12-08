@@ -50,11 +50,16 @@ export type ExercisePayload =
   | FillBlankPayload
   | ListeningPayload;
 
+export type AiProvider = 'gemini' | 'openrouter';
+
 export interface Profile {
   id: string;
   name: string;
   nativeLanguage: LanguageCode;
   apiKey: string | null;
+  aiProvider?: AiProvider;
+  openRouterApiKey?: string | null;
+  openRouterModel?: string;
   createdAt: number;
 }
 

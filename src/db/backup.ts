@@ -93,6 +93,8 @@ export async function importProfileBackup(
     name: backup.profile.name,
     nativeLanguage: backup.profile.nativeLanguage,
     apiKey: null,
+    openRouterApiKey: null,
+    aiProvider: 'gemini',
     createdAt: backup.profile.createdAt,
   };
 

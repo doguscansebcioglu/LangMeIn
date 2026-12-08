@@ -9,8 +9,13 @@ import {
 } from 'react';
 import { db as defaultDb, type LangMeInDB } from '../db/database';
 import { listProfiles } from '../db/repository';
-import type { Profile } from '../domain/types';
+import {
+  getProfileAiProvider,
+  getProfileOpenRouterModel,
+} from '../domain/aiConfig';
+import type { AiProvider, Profile } from '../domain/types';
 import { createGeminiService, type AiService } from '../services/geminiClient';
+import { createOpenRouterService } from '../services/openRouterClient';
 
 const ACTIVE_PROFILE_STORAGE_KEY = 'langmein:activeProfileId';
 
@@ -37,6 +42,10 @@ function writeStoredProfileId(id: string | null): void {
 export interface AppContextValue {
   db: LangMeInDB;
   aiService: AiService;
+  getAiServiceForProvider: (
+    provider: AiProvider,
+    openRouterModel?: string
+  ) => AiService;
   profiles: Profile[];
   activeProfile: Profile | null;
   activeProfileId: string | null;
@@ -66,11 +75,6 @@ export function AppProvider({
   initialOnline,
   initialActiveProfileId,
 }: AppProviderProps) {
-  const aiService = useMemo(
-    () => providedAiService ?? createGeminiService(),
-    [providedAiService]
-  );
-
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [activeProfileId, setActiveProfileIdState] = useState<string | null>(
     () =>
@@ -148,12 +152,36 @@ export function AppProvider({
     [profiles, activeProfileId]
   );
 
+  const activeProvider = getProfileAiProvider(activeProfile);
+  const activeOpenRouterModel = getProfileOpenRouterModel(activeProfile);
+
+  const getAiServiceForProvider = useCallback(
+    (provider: AiProvider, openRouterModel?: string): AiService => {
+      if (providedAiService) {
+        return providedAiService;
+      }
+      if (provider === 'openrouter') {
+        return createOpenRouterService(undefined, {
+          model: openRouterModel ?? activeOpenRouterModel,
+        });
+      }
+      return createGeminiService();
+    },
+    [providedAiService, activeOpenRouterModel]
+  );
+
+  const aiService = useMemo(
+    () => getAiServiceForProvider(activeProvider, activeOpenRouterModel),
+    [getAiServiceForProvider, activeProvider, activeOpenRouterModel]
+  );
+
   const clearStorageError = useCallback(() => setStorageError(null), []);
 
   const value = useMemo<AppContextValue>(
     () => ({
       db,
       aiService,
+      getAiServiceForProvider,
       profiles,
       activeProfile,
       activeProfileId,
@@ -168,6 +196,7 @@ export function AppProvider({
     [
       db,
       aiService,
+      getAiServiceForProvider,
       profiles,
       activeProfile,
       activeProfileId,

@@ -3,6 +3,7 @@ import { CheckCircle2, Sparkles } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { getCourse, updateCourseLevel } from '../db/repository';
+import { getActiveApiKey, hasActiveApiKey } from '../domain/aiConfig';
 import { CEFR_LEVELS, getLanguageInfo } from '../domain/languages';
 import { scorePlacementTest } from '../domain/placement';
 import type { CefrLevel, Course, PlacementQuestion } from '../domain/types';
@@ -42,8 +43,9 @@ export function PlacementPage() {
         }
         setCourse(found);
 
-        if (!activeProfile!.apiKey) {
-          setError('Add a Gemini API key in Settings to run the placement test.');
+        const activeKey = getActiveApiKey(activeProfile);
+        if (!activeKey) {
+          setError('Add an AI API key in Settings to run the placement test.');
           setLoading(false);
           return;
         }
@@ -54,7 +56,7 @@ export function PlacementPage() {
         }
 
         const qs = await aiService.generatePlacementTest(
-          activeProfile!.apiKey,
+          activeKey,
           {
             nativeLanguage: activeProfile!.nativeLanguage,
             targetLanguage: found.targetLanguage,
@@ -120,7 +122,7 @@ export function PlacementPage() {
           {error}
         </div>
         <div className="flex flex-wrap gap-3">
-          {activeProfile?.apiKey && isOnline && (
+          {hasActiveApiKey(activeProfile) && isOnline && (
             <button
               type="button"
               onClick={() => setAttemptNum((n) => n + 1)}
@@ -129,7 +131,7 @@ export function PlacementPage() {
               Try again
             </button>
           )}
-          {!activeProfile?.apiKey && (
+          {!hasActiveApiKey(activeProfile) && (
             <Link
               to="/settings"
               className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white"

@@ -14,6 +14,7 @@ import {
   recordAttemptAndUpdateItem,
   saveReviewExercises,
 } from '../db/repository';
+import { getActiveApiKey } from '../domain/aiConfig';
 import { getLanguageInfo } from '../domain/languages';
 import {
   createReviewSession,
@@ -69,10 +70,11 @@ export function ReviewPage() {
         }
 
         // Try generating fresh exercises when online with a valid key; fall back silently on any failure.
-        if (isOnline && activeProfile!.apiKey) {
+        const activeKey = getActiveApiKey(activeProfile);
+        if (isOnline && activeKey) {
           try {
             const fresh = await aiService.generateReviewExercises(
-              activeProfile!.apiKey,
+              activeKey,
               {
                 nativeLanguage: activeProfile!.nativeLanguage,
                 targetLanguage: foundCourse.targetLanguage,

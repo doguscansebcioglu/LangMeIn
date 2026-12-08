@@ -7,6 +7,12 @@ import {
   listItemsForCourse,
   saveGeneratedLesson,
 } from '../db/repository';
+import {
+  getActiveApiKey,
+  getProfileAiProvider,
+  getProviderDisplayName,
+  hasActiveApiKey,
+} from '../domain/aiConfig';
 import { SUGGESTED_TOPICS, getLanguageInfo } from '../domain/languages';
 import type { Course } from '../domain/types';
 import { AiClientError } from '../services/geminiClient';
@@ -65,9 +71,10 @@ export function NewLessonPage() {
       setError({ message: 'Choose a suggested topic or type your own.' });
       return;
     }
-    if (!activeProfile.apiKey) {
+    const activeKey = getActiveApiKey(activeProfile);
+    if (!activeKey) {
       setError({
-        message: 'Add a Gemini API key in Settings first.',
+        message: 'Add an AI API key in Settings first.',
         unauthorized: true,
       });
       return;
@@ -76,7 +83,7 @@ export function NewLessonPage() {
     setGenerating(true);
     setError(null);
     try {
-      const generated = await aiService.generateLesson(activeProfile.apiKey, {
+      const generated = await aiService.generateLesson(activeKey, {
         nativeLanguage: activeProfile.nativeLanguage,
         targetLanguage: course.targetLanguage,
         level: course.level,
@@ -127,8 +134,11 @@ export function NewLessonPage() {
   if (!course || !activeProfile) return null;
 
   const langInfo = getLanguageInfo(course.targetLanguage);
+  const providerName = getProviderDisplayName(
+    getProfileAiProvider(activeProfile)
+  );
   const topics = SUGGESTED_TOPICS[course.level];
-  const hasApiKey = Boolean(activeProfile.apiKey);
+  const hasApiKey = hasActiveApiKey(activeProfile);
 
   return (
     <div className="max-w-xl mx-auto space-y-6">
@@ -155,7 +165,7 @@ export function NewLessonPage() {
         <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-sm text-amber-900 flex items-center justify-between gap-3">
           <span className="inline-flex items-center gap-2">
             <KeyRound className="w-4 h-4 shrink-0" />
-            Add a Gemini API key to generate new lessons.
+            Add a {providerName} API key to generate new lessons.
           </span>
           <Link to="/settings" className="font-semibold underline shrink-0">
             Open Settings

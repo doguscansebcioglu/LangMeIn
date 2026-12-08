@@ -10,6 +10,7 @@ import {
   recordAttemptAndUpdateItem,
   saveGeneratedLesson,
   saveReviewExercises,
+  updateProfileAiSettings,
   updateProfileApiKey,
 } from '../repository';
 import type { GeneratedLesson } from '../../domain/types';
@@ -57,6 +58,11 @@ describe('backup export and import', () => {
       nativeLanguage: 'tr',
     });
     await updateProfileApiKey(db, original.id, 'SUPER_SECRET_KEY_DO_NOT_EXPORT');
+    await updateProfileAiSettings(db, original.id, {
+      aiProvider: 'openrouter',
+      openRouterApiKey: 'OR_SECRET_DO_NOT_EXPORT',
+      openRouterModel: 'openrouter/auto',
+    });
 
     const course = await createCourse(db, {
       profileId: original.id,
@@ -102,7 +108,9 @@ describe('backup export and import', () => {
     const json = JSON.stringify(backup);
 
     expect(json).not.toContain('SUPER_SECRET_KEY_DO_NOT_EXPORT');
+    expect(json).not.toContain('OR_SECRET_DO_NOT_EXPORT');
     expect(json).not.toContain('apiKey');
+    expect(json).not.toContain('openRouterApiKey');
     expect(backup.formatVersion).toBe(1);
     expect(backup.exercises).toHaveLength(11);
     expect(backup.attempts).toHaveLength(1);
@@ -113,6 +121,7 @@ describe('backup export and import', () => {
     expect(imported.id).not.toBe(original.id);
     expect(imported.name).toBe('Dogus');
     expect(imported.apiKey).toBeNull();
+    expect(imported.openRouterApiKey).toBeNull();
 
     const allProfiles = await listProfiles(db);
     expect(allProfiles).toHaveLength(2);

@@ -1,5 +1,6 @@
 import { computeNextReview, getDueItems } from '../domain/spacedRepetition';
 import type {
+  AiProvider,
   Attempt,
   CefrLevel,
   Course,
@@ -47,6 +48,19 @@ export async function updateProfileApiKey(
   apiKey: string | null
 ): Promise<void> {
   await db.profiles.update(profileId, { apiKey });
+}
+
+export async function updateProfileAiSettings(
+  db: LangMeInDB,
+  profileId: string,
+  patch: {
+    aiProvider?: AiProvider;
+    apiKey?: string | null;
+    openRouterApiKey?: string | null;
+    openRouterModel?: string;
+  }
+): Promise<void> {
+  await db.profiles.update(profileId, patch);
 }
 
 export async function deleteProfile(

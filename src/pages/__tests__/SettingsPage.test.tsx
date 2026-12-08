@@ -133,6 +133,60 @@ describe('SettingsPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/cancelled/i);
   });
 
+  it('switches to OpenRouter, saves a custom model ID, and validates & saves an OpenRouter API key', async () => {
+    const db = freshDb();
+    const profile = await createProfile(db, { name: 'OrUser', nativeLanguage: 'en' });
+
+    const validateApiKey = vi.fn().mockResolvedValue({ ok: true });
+    const aiService: AiService = {
+      validateApiKey,
+      generatePlacementTest: vi.fn(),
+      generateLesson: vi.fn(),
+      generateReviewExercises: vi.fn(),
+    };
+    const user = userEvent.setup();
+
+    render(
+      <AppProvider
+        db={db}
+        aiService={aiService}
+        initialOnline={true}
+        initialActiveProfileId={profile.id}
+      >
+        <MemoryRouter initialEntries={['/settings']}>
+          <Routes>
+            <Route path="/settings" element={<SettingsPage />} />
+          </Routes>
+        </MemoryRouter>
+      </AppProvider>
+    );
+
+    const openRouterBtn = await screen.findByRole('button', {
+      name: /openrouter/i,
+    });
+    await user.click(openRouterBtn);
+
+    const modelInput = await screen.findByLabelText(/openrouter model id/i);
+    expect(modelInput).toHaveValue('openrouter/auto');
+
+    await user.clear(modelInput);
+    await user.type(modelInput, 'openrouter/free');
+
+    const keyInput = screen.getByLabelText(/openrouter api key/i);
+    await user.type(keyInput, 'sk-or-valid');
+    await user.click(screen.getByRole('button', { name: /validate & save/i }));
+
+    await waitFor(async () => {
+      const updated = await getProfile(db, profile.id);
+      expect(updated?.aiProvider).toBe('openrouter');
+      expect(updated?.openRouterModel).toBe('openrouter/free');
+      expect(updated?.openRouterApiKey).toBe('sk-or-valid');
+    });
+    expect(
+      await screen.findByText(/key saved on this device/i)
+    ).toBeInTheDocument();
+  });
+
   it('requires typing the exact profile name before enabling Delete profile', async () => {
     const db = freshDb();
     const profile = await createProfile(db, { name: 'Taylor', nativeLanguage: 'en' });

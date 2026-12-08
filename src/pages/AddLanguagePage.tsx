@@ -3,6 +3,7 @@ import { ArrowRight, KeyRound, Sparkles, WifiOff } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { createCourse, listCoursesForProfile } from '../db/repository';
+import { hasActiveApiKey } from '../domain/aiConfig';
 import { getAvailableTargetLanguages } from '../domain/languages';
 import type { LanguageCode } from '../domain/types';
 
@@ -51,7 +52,7 @@ export function AddLanguagePage() {
     activeProfile.nativeLanguage,
     existingTargets
   );
-  const hasApiKey = Boolean(activeProfile.apiKey);
+  const hasApiKey = hasActiveApiKey(activeProfile);
   const canStartPlacement = Boolean(selectedLang) && hasApiKey && isOnline;
 
   async function handleStartCourse(withPlacement: boolean) {
@@ -148,7 +149,7 @@ export function AddLanguagePage() {
             <div className="flex items-center gap-2">
               <KeyRound className="w-4 h-4 shrink-0" />
               <span>
-                Add your free Gemini API key to take the AI placement test or
+                Add your AI API key in Settings to take the placement test or
                 generate lessons.
               </span>
             </div>
