@@ -1,0 +1,135 @@
+export type LanguageCode = 'en' | 'tr' | 'de' | 'es' | 'fr' | 'it' | 'ja';
+
+export type CefrLevel = 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2';
+
+export type ExerciseType =
+  | 'multiple_choice'
+  | 'type_translation'
+  | 'fill_blank'
+  | 'listening';
+
+export interface MultipleChoicePayload {
+  type: 'multiple_choice';
+  prompt: string;
+  options: [string, string, string, string];
+  correctIndex: number;
+  hint: string;
+  explanation: string;
+}
+
+export interface TypeTranslationPayload {
+  type: 'type_translation';
+  prompt: string;
+  direction: 'native_to_target' | 'target_to_native';
+  acceptedAnswers: string[];
+  hint: string;
+  explanation: string;
+}
+
+export interface FillBlankPayload {
+  type: 'fill_blank';
+  prompt: string;
+  sentenceWithBlank: string;
+  acceptedAnswers: string[];
+  hint: string;
+  explanation: string;
+}
+
+export interface ListeningPayload {
+  type: 'listening';
+  spokenText: string;
+  fallbackPrompt: string;
+  acceptedAnswers: string[];
+  hint: string;
+  explanation: string;
+}
+
+export type ExercisePayload =
+  | MultipleChoicePayload
+  | TypeTranslationPayload
+  | FillBlankPayload
+  | ListeningPayload;
+
+export interface Profile {
+  id: string;
+  name: string;
+  nativeLanguage: LanguageCode;
+  apiKey: string | null;
+  createdAt: number;
+}
+
+export interface Course {
+  id: string;
+  profileId: string;
+  targetLanguage: LanguageCode;
+  level: CefrLevel;
+  placementDone: boolean;
+  createdAt: number;
+}
+
+export interface Lesson {
+  id: string;
+  courseId: string;
+  topic: string;
+  level: CefrLevel;
+  status: 'in_progress' | 'completed';
+  createdAt: number;
+}
+
+export interface VocabItem {
+  id: string;
+  courseId: string;
+  lessonId: string;
+  term: string;
+  translation: string;
+  romanization?: string;
+  example: string;
+  mastery: number;
+  dueAt: number | null;
+  lastExerciseType?: ExerciseType;
+}
+
+export interface Exercise {
+  id: string;
+  lessonId: string | null;
+  itemId: string;
+  type: ExerciseType;
+  payload: ExercisePayload;
+  orderIndex?: number;
+  createdAt: number;
+}
+
+export interface Attempt {
+  id: string;
+  exerciseId: string;
+  itemId: string;
+  correct: boolean;
+  hintUsed?: boolean;
+  answeredAt: number;
+}
+
+export interface PlacementQuestion {
+  level: CefrLevel;
+  prompt: string;
+  options: [string, string, string, string];
+  correctIndex: number;
+  explanation: string;
+}
+
+export interface GeneratedVocabItem {
+  term: string;
+  translation: string;
+  romanization?: string;
+  example: string;
+}
+
+export interface GeneratedExercise {
+  itemIndex: number;
+  type: ExerciseType;
+  payload: ExercisePayload;
+}
+
+export interface GeneratedLesson {
+  items: GeneratedVocabItem[];
+  exercises: GeneratedExercise[];
+}
