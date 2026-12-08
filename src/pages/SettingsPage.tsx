@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   CheckCircle2,
   Download,
@@ -48,6 +48,13 @@ export function SettingsPage() {
   } | null>(null);
   const [confirmDeleteName, setConfirmDeleteName] = useState('');
   const [busyProfileAction, setBusyProfileAction] = useState(false);
+  const validationAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      validationAbortRef.current?.abort();
+    };
+  }, []);
 
   if (!activeProfile) {
     return (
@@ -68,12 +75,21 @@ export function SettingsPage() {
 
   async function handleValidateAndSaveKey(e: FormEvent) {
     e.preventDefault();
+    validationAbortRef.current?.abort();
+    const controller = new AbortController();
+    validationAbortRef.current = controller;
+
     setValidatingKey(true);
     setKeyStatus(null);
     try {
-      const result = await aiService.validateApiKey(apiKeyInput);
+      const result = await aiService.validateApiKey(apiKeyInput, {
+        signal: controller.signal,
+      });
       if (!result.ok) {
         setKeyStatus({ kind: 'error', message: result.error.userMessage });
+        return;
+      }
+      if (controller.signal.aborted) {
         return;
       }
       await updateProfileApiKey(db, profile.id, apiKeyInput.trim());
@@ -89,8 +105,15 @@ export function SettingsPage() {
       setKeyStatus({ kind: 'error', message: msg });
       setStorageError(msg);
     } finally {
+      if (validationAbortRef.current === controller) {
+        validationAbortRef.current = null;
+      }
       setValidatingKey(false);
     }
+  }
+
+  function handleCancelValidation() {
+    validationAbortRef.current?.abort();
   }
 
   async function handleRemoveKey() {
@@ -322,6 +345,16 @@ export function SettingsPage() {
             >
               {validatingKey ? 'Validating...' : 'Validate & Save'}
             </button>
+
+            {validatingKey && (
+              <button
+                type="button"
+                onClick={handleCancelValidation}
+                className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
+              >
+                Cancel
+              </button>
+            )}
 
             {profile.apiKey && (
               <button

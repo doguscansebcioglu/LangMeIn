@@ -19,6 +19,8 @@ import type {
 } from '../domain/types';
 
 export const GEMINI_MODEL = 'gemini-3.8-flash';
+const DEFAULT_VALIDATION_TIMEOUT_MS = 15_000;
+const DEFAULT_GENERATION_TIMEOUT_MS = 45_000;
 
 export type AiErrorCode =
   | 'UNAUTHORIZED'
@@ -53,7 +55,8 @@ export interface ReviewGenerationItem {
 
 export interface AiService {
   validateApiKey(
-    apiKey: string
+    apiKey: string,
+    options?: { signal?: AbortSignal }
   ): Promise<{ ok: true } | { ok: false; error: AiClientError }>;
   generatePlacementTest(
     apiKey: string,
@@ -86,6 +89,11 @@ export interface MinimalInteractionParams {
   model: string;
   input: string;
   store?: boolean;
+  automatic_continuation?: boolean;
+  generation_config?: {
+    thinking_level?: string;
+    max_output_tokens?: number;
+  };
   system_instruction?: string;
   response_format?: {
     type: 'text';
@@ -94,13 +102,67 @@ export interface MinimalInteractionParams {
   };
 }
 
+export interface MinimalRequestOptions {
+  timeout?: number;
+  maxRetries?: number;
+  signal?: AbortSignal;
+}
+
 export interface MinimalGenAIClient {
   interactions: {
-    create(params: MinimalInteractionParams): Promise<{ output_text?: string }>;
+    create(
+      params: MinimalInteractionParams,
+      options?: MinimalRequestOptions
+    ): Promise<{ output_text?: string }>;
   };
 }
 
 export type GenAIClientFactory = (apiKey: string) => MinimalGenAIClient;
+
+export interface GeminiServiceConfig {
+  validationTimeoutMs?: number;
+  generationTimeoutMs?: number;
+}
+
+function serializeBody(body: unknown): string {
+  if (typeof body === 'string') return body;
+  if (body && typeof body === 'object') {
+    try {
+      return JSON.stringify(body);
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
+function extractApiErrorMessage(rawBody: unknown): string | undefined {
+  let parsed: unknown = rawBody;
+  if (typeof rawBody === 'string') {
+    try {
+      parsed = JSON.parse(rawBody);
+    } catch {
+      return undefined;
+    }
+  }
+
+  const candidate = Array.isArray(parsed) ? parsed[0] : parsed;
+  if (candidate && typeof candidate === 'object') {
+    const errObj = (candidate as Record<string, unknown>).error;
+    if (errObj && typeof errObj === 'object') {
+      const msg = (errObj as Record<string, unknown>).message;
+      if (typeof msg === 'string' && msg.trim()) {
+        return msg.trim();
+      }
+    }
+    const directMsg = (candidate as Record<string, unknown>).message;
+    if (typeof directMsg === 'string' && directMsg.trim()) {
+      return directMsg.trim();
+    }
+  }
+
+  return undefined;
+}
 
 export function classifyAiError(err: unknown): AiClientError {
   if (err instanceof AiClientError) {
@@ -111,28 +173,75 @@ export function classifyAiError(err: unknown): AiClientError {
     typeof err === 'object' && err !== null
       ? (err as Record<string, unknown>)
       : {};
+  const causeRecord =
+    typeof record.cause === 'object' && record.cause !== null
+      ? (record.cause as Record<string, unknown>)
+      : {};
+
+  const errorName =
+    typeof record.name === 'string'
+      ? record.name
+      : err instanceof Error
+        ? err.name
+        : '';
+  const causeName =
+    typeof causeRecord.name === 'string' ? causeRecord.name : '';
+
   const status =
     typeof record.status === 'number'
       ? record.status
       : typeof record.statusCode === 'number'
         ? record.statusCode
-        : undefined;
+        : typeof causeRecord.status === 'number'
+          ? causeRecord.status
+          : undefined;
+
   const message =
     err instanceof Error
       ? err.message
       : typeof record.message === 'string'
         ? record.message
         : String(err);
-  const lower = message.toLowerCase();
+  const causeMessage =
+    typeof causeRecord.message === 'string' ? causeRecord.message : '';
+  const rawBody = record.body ?? causeRecord.body;
+  const bodyText = serializeBody(rawBody);
+  const extractedApiMessage = extractApiErrorMessage(rawBody);
+
+  const searchable = `${message}\n${causeMessage}\n${bodyText}`.toLowerCase();
+
+  if (
+    errorName === 'TimeoutError' ||
+    errorName === 'RequestTimeoutError' ||
+    errorName === 'ContinuationTimeoutError' ||
+    causeName === 'TimeoutError' ||
+    searchable.includes('timed out') ||
+    searchable.includes('timeout')
+  ) {
+    return new AiClientError(
+      'NETWORK',
+      'Request to Gemini timed out. Check your connection and try again.',
+      err
+    );
+  }
+
+  if (
+    errorName === 'AbortError' ||
+    errorName === 'RequestAbortedError' ||
+    errorName === 'APIUserAbortError' ||
+    causeName === 'AbortError'
+  ) {
+    return new AiClientError('NETWORK', 'Request cancelled.', err);
+  }
 
   if (
     status === 401 ||
     status === 403 ||
-    lower.includes('api_key_invalid') ||
-    lower.includes('api key not valid') ||
-    lower.includes('unauthenticated') ||
-    lower.includes('permission_denied') ||
-    lower.includes('unauthorized')
+    searchable.includes('api_key_invalid') ||
+    searchable.includes('api key not valid') ||
+    searchable.includes('unauthenticated') ||
+    searchable.includes('permission_denied') ||
+    searchable.includes('unauthorized')
   ) {
     return new AiClientError(
       'UNAUTHORIZED',
@@ -143,9 +252,9 @@ export function classifyAiError(err: unknown): AiClientError {
 
   if (
     status === 429 ||
-    lower.includes('resource_exhausted') ||
-    lower.includes('rate limit') ||
-    lower.includes('quota')
+    searchable.includes('resource_exhausted') ||
+    searchable.includes('rate limit') ||
+    searchable.includes('quota')
   ) {
     return new AiClientError(
       'RATE_LIMITED',
@@ -155,16 +264,23 @@ export function classifyAiError(err: unknown): AiClientError {
   }
 
   if (
-    lower.includes('failed to fetch') ||
-    lower.includes('network') ||
-    lower.includes('err_internet_disconnected') ||
-    lower.includes('offline') ||
-    lower.includes('econn') ||
-    lower.includes('timeout')
+    searchable.includes('failed to fetch') ||
+    searchable.includes('network') ||
+    searchable.includes('err_internet_disconnected') ||
+    searchable.includes('offline') ||
+    searchable.includes('econn')
   ) {
     return new AiClientError(
       'NETWORK',
       'Could not reach the Gemini API. Check your internet connection — offline reviews remain available.',
+      err
+    );
+  }
+
+  if (extractedApiMessage) {
+    return new AiClientError(
+      'UNKNOWN',
+      `Gemini error: ${extractedApiMessage}`,
       err
     );
   }
@@ -191,13 +307,57 @@ function defaultClientFactory(apiKey: string): MinimalGenAIClient {
   return new GoogleGenAI({ apiKey }) as unknown as MinimalGenAIClient;
 }
 
-const VALIDATION_SCHEMA = {
-  type: 'object',
-  properties: {
-    ok: { type: 'boolean' },
-  },
-  required: ['ok'],
-};
+function makeNamedError(name: string, message: string): Error {
+  const err = new Error(message);
+  err.name = name;
+  return err;
+}
+
+async function withTimeoutAndAbort<T>(
+  runner: (options: MinimalRequestOptions) => Promise<T>,
+  config: { timeoutMs: number; maxRetries: number; signal?: AbortSignal }
+): Promise<T> {
+  if (config.signal?.aborted) {
+    throw makeNamedError('AbortError', 'Request cancelled.');
+  }
+
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onCallerAbort: (() => void) | undefined;
+
+  try {
+    const racePromise = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(makeNamedError('TimeoutError', 'Request timed out.'));
+      }, config.timeoutMs + 1000);
+
+      if (config.signal) {
+        onCallerAbort = () => {
+          controller.abort();
+          reject(makeNamedError('AbortError', 'Request cancelled.'));
+        };
+        config.signal.addEventListener('abort', onCallerAbort, { once: true });
+      }
+    });
+
+    return await Promise.race([
+      runner({
+        timeout: config.timeoutMs,
+        maxRetries: config.maxRetries,
+        signal: controller.signal,
+      }),
+      racePromise,
+    ]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+    if (config.signal && onCallerAbort) {
+      config.signal.removeEventListener('abort', onCallerAbort);
+    }
+  }
+}
 
 async function callWithSchemaRetry<T>(
   client: MinimalGenAIClient,
@@ -206,6 +366,7 @@ async function callWithSchemaRetry<T>(
     prompt: string;
     jsonSchema: Record<string, unknown>;
     zodSchema: ZodType<T>;
+    timeoutMs: number;
   }
 ): Promise<T> {
   let lastParseReason = '';
@@ -218,17 +379,27 @@ async function callWithSchemaRetry<T>(
 
     let rawText: string | undefined;
     try {
-      const response = await client.interactions.create({
-        model: GEMINI_MODEL,
-        input: promptInput,
-        store: false,
-        system_instruction: options.systemInstruction,
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema: options.jsonSchema,
-        },
-      });
+      const response = await withTimeoutAndAbort(
+        (reqOpts) =>
+          client.interactions.create(
+            {
+              model: GEMINI_MODEL,
+              input: promptInput,
+              store: false,
+              generation_config: {
+                thinking_level: 'low',
+              },
+              system_instruction: options.systemInstruction,
+              response_format: {
+                type: 'text',
+                mime_type: 'application/json',
+                schema: options.jsonSchema,
+              },
+            },
+            reqOpts
+          ),
+        { timeoutMs: options.timeoutMs, maxRetries: 1 }
+      );
       rawText = response.output_text;
     } catch (err) {
       throw classifyAiError(err);
@@ -270,10 +441,16 @@ function buildJapaneseInstruction(targetLanguage: LanguageCode): string {
 }
 
 export function createGeminiService(
-  clientFactory: GenAIClientFactory = defaultClientFactory
+  clientFactory: GenAIClientFactory = defaultClientFactory,
+  config: GeminiServiceConfig = {}
 ): AiService {
+  const validationTimeoutMs =
+    config.validationTimeoutMs ?? DEFAULT_VALIDATION_TIMEOUT_MS;
+  const generationTimeoutMs =
+    config.generationTimeoutMs ?? DEFAULT_GENERATION_TIMEOUT_MS;
+
   return {
-    async validateApiKey(apiKey: string) {
+    async validateApiKey(apiKey: string, options?: { signal?: AbortSignal }) {
       const trimmed = apiKey.trim();
       if (!trimmed) {
         return {
@@ -287,16 +464,27 @@ export function createGeminiService(
 
       try {
         const client = clientFactory(trimmed);
-        await client.interactions.create({
-          model: GEMINI_MODEL,
-          input: 'Return {"ok": true}.',
-          store: false,
-          response_format: {
-            type: 'text',
-            mime_type: 'application/json',
-            schema: VALIDATION_SCHEMA,
-          },
-        });
+        await withTimeoutAndAbort(
+          (reqOpts) =>
+            client.interactions.create(
+              {
+                model: GEMINI_MODEL,
+                input: 'Reply with OK.',
+                store: false,
+                automatic_continuation: false,
+                generation_config: {
+                  thinking_level: 'minimal',
+                  max_output_tokens: 16,
+                },
+              },
+              reqOpts
+            ),
+          {
+            timeoutMs: validationTimeoutMs,
+            maxRetries: 0,
+            signal: options?.signal,
+          }
+        );
         return { ok: true };
       } catch (err) {
         return { ok: false, error: classifyAiError(err) };
@@ -321,6 +509,7 @@ export function createGeminiService(
         prompt,
         jsonSchema: PLACEMENT_JSON_SCHEMA,
         zodSchema: PlacementTestSchema,
+        timeoutMs: generationTimeoutMs,
       });
 
       return data.questions;
@@ -360,6 +549,7 @@ export function createGeminiService(
         prompt,
         jsonSchema: LESSON_JSON_SCHEMA,
         zodSchema: GeneratedLessonWireSchema,
+        timeoutMs: generationTimeoutMs,
       });
     },
 
@@ -395,6 +585,7 @@ export function createGeminiService(
         prompt,
         jsonSchema: REVIEW_BATCH_JSON_SCHEMA,
         zodSchema: createReviewBatchWireSchema(items.map((i) => i.itemId)),
+        timeoutMs: generationTimeoutMs,
       });
     },
   };

@@ -78,6 +78,61 @@ describe('SettingsPage', () => {
     ).toBeInTheDocument();
   });
 
+  it('allows cancelling an in-flight API key validation', async () => {
+    const db = freshDb();
+    const profile = await createProfile(db, { name: 'Sam', nativeLanguage: 'en' });
+
+    const validateApiKey = vi.fn(
+      (_key: string, opts?: { signal?: AbortSignal }) =>
+        new Promise<{ ok: true } | { ok: false; error: AiClientError }>((resolve) => {
+          opts?.signal?.addEventListener('abort', () => {
+            resolve({
+              ok: false,
+              error: new AiClientError('NETWORK', 'Request cancelled.'),
+            });
+          });
+        })
+    );
+
+    const aiService: AiService = {
+      validateApiKey,
+      generatePlacementTest: vi.fn(),
+      generateLesson: vi.fn(),
+      generateReviewExercises: vi.fn(),
+    };
+    const user = userEvent.setup();
+
+    render(
+      <AppProvider
+        db={db}
+        aiService={aiService}
+        initialOnline={true}
+        initialActiveProfileId={profile.id}
+      >
+        <MemoryRouter initialEntries={['/settings']}>
+          <Routes>
+            <Route path="/settings" element={<SettingsPage />} />
+          </Routes>
+        </MemoryRouter>
+      </AppProvider>
+    );
+
+    const keyInput = await screen.findByLabelText(/gemini api key/i);
+    await user.type(keyInput, 'slow-key');
+    await user.click(screen.getByRole('button', { name: /validate & save/i }));
+
+    expect(
+      await screen.findByRole('button', { name: /validating/i })
+    ).toBeDisabled();
+    const cancelBtn = await screen.findByRole('button', { name: /cancel/i });
+    await user.click(cancelBtn);
+
+    expect(
+      await screen.findByRole('button', { name: /validate & save/i })
+    ).toBeEnabled();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/cancelled/i);
+  });
+
   it('requires typing the exact profile name before enabling Delete profile', async () => {
     const db = freshDb();
     const profile = await createProfile(db, { name: 'Taylor', nativeLanguage: 'en' });

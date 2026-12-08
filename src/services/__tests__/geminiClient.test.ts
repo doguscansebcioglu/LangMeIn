@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AiClientError, createGeminiService } from '../geminiClient';
+import {
+  AiClientError,
+  classifyAiError,
+  createGeminiService,
+} from '../geminiClient';
 
 function makeValidLessonJson() {
   const items = Array.from({ length: 8 }, (_, i) => ({
@@ -120,9 +124,9 @@ describe('createGeminiService', () => {
     expect(createRateFail).toHaveBeenCalledTimes(1);
   });
 
-  it('validates a working API key with gemini-3.8-flash and store: false', async () => {
+  it('validates a working API key with gemini-3.8-flash, minimal thinking, no continuation, and fast timeout options', async () => {
     const createMock = vi.fn().mockResolvedValue({
-      output_text: JSON.stringify({ ok: true }),
+      output_text: 'OK',
     });
     const service = createGeminiService(() => ({
       interactions: { create: createMock },
@@ -134,7 +138,77 @@ describe('createGeminiService', () => {
       expect.objectContaining({
         model: 'gemini-3.8-flash',
         store: false,
+        automatic_continuation: false,
+        generation_config: {
+          thinking_level: 'minimal',
+          max_output_tokens: 16,
+        },
+      }),
+      expect.objectContaining({
+        timeout: 15000,
+        maxRetries: 0,
+        signal: expect.any(AbortSignal),
       })
+    );
+  });
+
+  it('times out cleanly instead of hanging during validateApiKey', async () => {
+    const neverResolving = vi.fn(() => new Promise<{ output_text?: string }>(() => {}));
+    const service = createGeminiService(
+      () => ({ interactions: { create: neverResolving } }),
+      { validationTimeoutMs: 40 }
+    );
+
+    const result = await service.validateApiKey('valid-key');
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe('NETWORK');
+      expect(result.error.userMessage).toMatch(/timed out/i);
+    }
+  });
+
+  it('classifies BadRequestError 400 with API_KEY_INVALID inside body as UNAUTHORIZED and surfaces extracted API errors', () => {
+    const sdkBadKeyErr = Object.assign(
+      new Error('400 API error occurred: {"httpMeta":{"response":{},"request":{}}}'),
+      {
+        status: 400,
+        body: JSON.stringify([
+          {
+            error: {
+              code: 400,
+              message: 'API key not valid. Please pass a valid API key.',
+              status: 'INVALID_ARGUMENT',
+              details: [
+                {
+                  '@type': 'type.googleapis.com/google.rpc.ErrorInfo',
+                  reason: 'API_KEY_INVALID',
+                },
+              ],
+            },
+          },
+        ]),
+      }
+    );
+    const classifiedKey = classifyAiError(sdkBadKeyErr);
+    expect(classifiedKey.code).toBe('UNAUTHORIZED');
+
+    const sdkOtherErr = Object.assign(
+      new Error('404 API error occurred: {"httpMeta":{"response":{},"request":{}}}'),
+      {
+        status: 404,
+        body: JSON.stringify({
+          error: {
+            code: 404,
+            message: 'Model gemini-3.8-flash not available on this endpoint.',
+            status: 'NOT_FOUND',
+          },
+        }),
+      }
+    );
+    const classifiedOther = classifyAiError(sdkOtherErr);
+    expect(classifiedOther.code).toBe('UNKNOWN');
+    expect(classifiedOther.userMessage).toContain(
+      'Model gemini-3.8-flash not available on this endpoint.'
     );
   });
 });
