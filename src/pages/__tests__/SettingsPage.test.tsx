@@ -73,7 +73,9 @@ describe('SettingsPage', () => {
     await waitFor(async () => {
       expect((await getProfile(db, profile.id))?.apiKey).toBe('good-key');
     });
-    expect(screen.getByText(/key saved on this device/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/key saved on this device/i)
+    ).toBeInTheDocument();
   });
 
   it('requires typing the exact profile name before enabling Delete profile', async () => {
