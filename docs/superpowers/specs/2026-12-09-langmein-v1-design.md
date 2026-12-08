@@ -1,6 +1,6 @@
 # LangMeIn v1 — Design
 
-Status: draft, awaiting approval
+Status: approved
 Date: 2026-12-09
 
 ## Intent
