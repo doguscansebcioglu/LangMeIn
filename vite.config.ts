@@ -4,6 +4,12 @@ import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
+  server: {
+    allowedHosts: ['.ts.net'],
+  },
+  preview: {
+    allowedHosts: ['.ts.net'],
+  },
   plugins: [
     react(),
     tailwindcss(),
