@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="LangMeIn Logo">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4f46e5" />
+      <stop offset="100%" stop-color="#3730a3" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+  <path
+    d="M128 144C128 117.49 149.49 96 176 96H336C362.51 96 384 117.49 384 144V288C384 314.51 362.51 336 336 336H228L152 404C144.4 410.8 132 405.4 132 395.2V336H176C149.49 336 128 314.51 128 288V144Z"
+    fill="#ffffff"
+  />
+  <path
+    d="M196 172V264H284"
+    fill="none"
+    stroke="#4f46e5"
+    stroke-width="28"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <circle cx="316" cy="184" r="18" fill="#10b981" />
+</svg>
