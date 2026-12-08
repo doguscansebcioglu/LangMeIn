@@ -1,0 +1,171 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { createDatabase, type LangMeInDB } from '../../db/database';
+import { createProfile, getProfile, listProfiles } from '../../db/repository';
+import { AiClientError, type AiService } from '../../services/geminiClient';
+import { AppProvider } from '../../context/AppContext';
+import { SettingsPage } from '../SettingsPage';
+
+describe('SettingsPage', () => {
+  const dbs: LangMeInDB[] = [];
+
+  function freshDb() {
+    const db = createDatabase(`test-settings-${crypto.randomUUID()}`);
+    dbs.push(db);
+    return db;
+  }
+
+  afterEach(async () => {
+    await Promise.all(dbs.map((db) => db.delete()));
+    dbs.length = 0;
+    window.localStorage.clear();
+  });
+
+  it('validates and saves a valid API key, and rejects an invalid key without saving', async () => {
+    const db = freshDb();
+    const profile = await createProfile(db, { name: 'Alex', nativeLanguage: 'en' });
+
+    const validateApiKey = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        error: new AiClientError('UNAUTHORIZED', 'Invalid Gemini API key.'),
+      })
+      .mockResolvedValueOnce({ ok: true });
+
+    const aiService: AiService = {
+      validateApiKey,
+      generatePlacementTest: vi.fn(),
+      generateLesson: vi.fn(),
+      generateReviewExercises: vi.fn(),
+    };
+
+    const user = userEvent.setup();
+
+    render(
+      <AppProvider
+        db={db}
+        aiService={aiService}
+        initialOnline={true}
+        initialActiveProfileId={profile.id}
+      >
+        <MemoryRouter initialEntries={['/settings']}>
+          <Routes>
+            <Route path="/settings" element={<SettingsPage />} />
+          </Routes>
+        </MemoryRouter>
+      </AppProvider>
+    );
+
+    const keyInput = await screen.findByLabelText(/gemini api key/i);
+    await user.type(keyInput, 'bad-key');
+    await user.click(screen.getByRole('button', { name: /validate & save/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/invalid gemini api key/i);
+    expect((await getProfile(db, profile.id))?.apiKey).toBeNull();
+
+    await user.clear(keyInput);
+    await user.type(keyInput, 'good-key');
+    await user.click(screen.getByRole('button', { name: /validate & save/i }));
+
+    await waitFor(async () => {
+      expect((await getProfile(db, profile.id))?.apiKey).toBe('good-key');
+    });
+    expect(screen.getByText(/key saved on this device/i)).toBeInTheDocument();
+  });
+
+  it('requires typing the exact profile name before enabling Delete profile', async () => {
+    const db = freshDb();
+    const profile = await createProfile(db, { name: 'Taylor', nativeLanguage: 'en' });
+    const aiService: AiService = {
+      validateApiKey: vi.fn(),
+      generatePlacementTest: vi.fn(),
+      generateLesson: vi.fn(),
+      generateReviewExercises: vi.fn(),
+    };
+    const user = userEvent.setup();
+
+    render(
+      <AppProvider
+        db={db}
+        aiService={aiService}
+        initialOnline={true}
+        initialActiveProfileId={profile.id}
+      >
+        <MemoryRouter initialEntries={['/settings']}>
+          <Routes>
+            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/onboarding" element={<div>Onboarding Screen</div>} />
+          </Routes>
+        </MemoryRouter>
+      </AppProvider>
+    );
+
+    const deleteBtn = await screen.findByRole('button', { name: /delete profile/i });
+    expect(deleteBtn).toBeDisabled();
+
+    const confirmInput = screen.getByLabelText(/confirm profile name to delete/i);
+    await user.type(confirmInput, 'taylor');
+    expect(deleteBtn).toBeDisabled();
+
+    await user.clear(confirmInput);
+    await user.type(confirmInput, 'Taylor');
+    expect(deleteBtn).toBeEnabled();
+
+    await user.click(deleteBtn);
+    await waitFor(() => {
+      expect(screen.getByText('Onboarding Screen')).toBeInTheDocument();
+    });
+    expect(await listProfiles(db)).toHaveLength(0);
+  });
+
+  it('imports a valid backup JSON file without overwriting the existing profile', async () => {
+    const db = freshDb();
+    const existing = await createProfile(db, { name: 'Existing', nativeLanguage: 'en' });
+    const aiService: AiService = {
+      validateApiKey: vi.fn(),
+      generatePlacementTest: vi.fn(),
+      generateLesson: vi.fn(),
+      generateReviewExercises: vi.fn(),
+    };
+    const user = userEvent.setup();
+
+    render(
+      <AppProvider
+        db={db}
+        aiService={aiService}
+        initialOnline={true}
+        initialActiveProfileId={existing.id}
+      >
+        <MemoryRouter initialEntries={['/settings']}>
+          <Routes>
+            <Route path="/settings" element={<SettingsPage />} />
+          </Routes>
+        </MemoryRouter>
+      </AppProvider>
+    );
+
+    const backupPayload = JSON.stringify({
+      formatVersion: 1,
+      exportedAt: 1700000000000,
+      profile: { id: 'old-p', name: 'Restored', nativeLanguage: 'fr', createdAt: 1000 },
+      courses: [],
+      lessons: [],
+      items: [],
+      exercises: [],
+      attempts: [],
+    });
+
+    const fileInput = await screen.findByLabelText(/import profile/i);
+    const file = new File([backupPayload], 'backup.json', { type: 'application/json' });
+    await user.upload(fileInput, file);
+
+    await waitFor(async () => {
+      const profiles = await listProfiles(db);
+      expect(profiles).toHaveLength(2);
+      expect(profiles.map((p) => p.name)).toContain('Restored');
+    });
+  });
+});
