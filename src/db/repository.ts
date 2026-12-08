@@ -13,13 +13,14 @@ import type {
   VocabItem,
 } from '../domain/types';
 import type { LangMeInDB } from './database';
+import { generateId } from '../utils/id';
 
 export async function createProfile(
   db: LangMeInDB,
   input: { name: string; nativeLanguage: LanguageCode }
 ): Promise<Profile> {
   const profile: Profile = {
-    id: crypto.randomUUID(),
+    id: generateId(),
     name: input.name.trim(),
     nativeLanguage: input.nativeLanguage,
     apiKey: null,
@@ -110,7 +111,7 @@ export async function createCourse(
   }
 ): Promise<Course> {
   const course: Course = {
-    id: crypto.randomUUID(),
+    id: generateId(),
     profileId: input.profileId,
     targetLanguage: input.targetLanguage,
     level: input.level,
@@ -162,7 +163,7 @@ export async function saveGeneratedLesson(
   }
 ): Promise<{ lesson: Lesson; items: VocabItem[]; exercises: Exercise[] }> {
   const now = Date.now();
-  const lessonId = crypto.randomUUID();
+  const lessonId = generateId();
   const lesson: Lesson = {
     id: lessonId,
     courseId: input.courseId,
@@ -173,7 +174,7 @@ export async function saveGeneratedLesson(
   };
 
   const items: VocabItem[] = input.generated.items.map((item) => ({
-    id: crypto.randomUUID(),
+    id: generateId(),
     courseId: input.courseId,
     lessonId,
     term: item.term,
@@ -185,7 +186,7 @@ export async function saveGeneratedLesson(
   }));
 
   const exercises: Exercise[] = input.generated.exercises.map((ex, idx) => ({
-    id: crypto.randomUUID(),
+    id: generateId(),
     lessonId,
     itemId: items[ex.itemIndex].id,
     type: ex.type,
@@ -315,7 +316,7 @@ export async function saveReviewExercises(
   if (entries.length === 0) return [];
   const now = Date.now();
   const created: Exercise[] = entries.map((entry, idx) => ({
-    id: crypto.randomUUID(),
+    id: generateId(),
     lessonId: null,
     itemId: entry.itemId,
     type: entry.type,
@@ -340,7 +341,7 @@ export async function recordAttemptAndUpdateItem(
 ): Promise<void> {
   const now = input.nowMs ?? Date.now();
   const attempt: Attempt = {
-    id: crypto.randomUUID(),
+    id: generateId(),
     exerciseId: input.exerciseId,
     itemId: input.itemId,
     correct: input.correct,

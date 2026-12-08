@@ -8,6 +8,7 @@ import type {
   VocabItem,
 } from '../domain/types';
 import type { LangMeInDB } from './database';
+import { generateId } from '../utils/id';
 
 export async function exportProfileBackup(
   db: LangMeInDB,
@@ -81,7 +82,7 @@ export async function importProfileBackup(
   }
 
   const backup = validation.data;
-  const newProfileId = crypto.randomUUID();
+  const newProfileId = generateId();
   const courseIdMap = new Map<string, string>();
   const lessonIdMap = new Map<string, string>();
   const itemIdMap = new Map<string, string>();
@@ -96,7 +97,7 @@ export async function importProfileBackup(
   };
 
   const newCourses: Course[] = backup.courses.map((course) => {
-    const id = crypto.randomUUID();
+    const id = generateId();
     courseIdMap.set(course.id, id);
     return {
       ...course,
@@ -106,7 +107,7 @@ export async function importProfileBackup(
   });
 
   const newLessons: Lesson[] = backup.lessons.map((lesson) => {
-    const id = crypto.randomUUID();
+    const id = generateId();
     lessonIdMap.set(lesson.id, id);
     return {
       ...lesson,
@@ -116,7 +117,7 @@ export async function importProfileBackup(
   });
 
   const newItems: VocabItem[] = backup.items.map((item) => {
-    const id = crypto.randomUUID();
+    const id = generateId();
     itemIdMap.set(item.id, id);
     return {
       ...item,
@@ -127,7 +128,7 @@ export async function importProfileBackup(
   });
 
   const newExercises: Exercise[] = backup.exercises.map((exercise) => {
-    const id = crypto.randomUUID();
+    const id = generateId();
     exerciseIdMap.set(exercise.id, id);
     return {
       ...exercise,
@@ -142,7 +143,7 @@ export async function importProfileBackup(
 
   const newAttempts: Attempt[] = backup.attempts.map((attempt) => ({
     ...attempt,
-    id: crypto.randomUUID(),
+    id: generateId(),
     exerciseId: exerciseIdMap.get(attempt.exerciseId)!,
     itemId: itemIdMap.get(attempt.itemId)!,
   }));

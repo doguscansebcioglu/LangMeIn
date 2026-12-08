@@ -5,10 +5,10 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
   server: {
-    allowedHosts: ['.ts.net'],
+    allowedHosts: ['.ts.net', 'desktop-1jlnm1c'],
   },
   preview: {
-    allowedHosts: ['.ts.net'],
+    allowedHosts: ['.ts.net', 'desktop-1jlnm1c'],
   },
   plugins: [
     react(),
