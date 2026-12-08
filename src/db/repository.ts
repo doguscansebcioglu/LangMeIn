@@ -1,0 +1,371 @@
+import { computeNextReview, getDueItems } from '../domain/spacedRepetition';
+import type {
+  Attempt,
+  CefrLevel,
+  Course,
+  Exercise,
+  ExercisePayload,
+  ExerciseType,
+  GeneratedLesson,
+  LanguageCode,
+  Lesson,
+  Profile,
+  VocabItem,
+} from '../domain/types';
+import type { LangMeInDB } from './database';
+
+export async function createProfile(
+  db: LangMeInDB,
+  input: { name: string; nativeLanguage: LanguageCode }
+): Promise<Profile> {
+  const profile: Profile = {
+    id: crypto.randomUUID(),
+    name: input.name.trim(),
+    nativeLanguage: input.nativeLanguage,
+    apiKey: null,
+    createdAt: Date.now(),
+  };
+  await db.profiles.add(profile);
+  return profile;
+}
+
+export async function listProfiles(db: LangMeInDB): Promise<Profile[]> {
+  return db.profiles.orderBy('createdAt').toArray();
+}
+
+export async function getProfile(
+  db: LangMeInDB,
+  id: string
+): Promise<Profile | undefined> {
+  return db.profiles.get(id);
+}
+
+export async function updateProfileApiKey(
+  db: LangMeInDB,
+  profileId: string,
+  apiKey: string | null
+): Promise<void> {
+  await db.profiles.update(profileId, { apiKey });
+}
+
+export async function deleteProfile(
+  db: LangMeInDB,
+  profileId: string
+): Promise<void> {
+  await db.transaction(
+    'rw',
+    [
+      db.profiles,
+      db.courses,
+      db.lessons,
+      db.items,
+      db.exercises,
+      db.attempts,
+    ],
+    async () => {
+      const courses = await db.courses
+        .where('profileId')
+        .equals(profileId)
+        .toArray();
+      const courseIds = courses.map((c) => c.id);
+
+      if (courseIds.length > 0) {
+        const lessons = await db.lessons
+          .where('courseId')
+          .anyOf(courseIds)
+          .toArray();
+        const lessonIds = lessons.map((l) => l.id);
+
+        const items = await db.items
+          .where('courseId')
+          .anyOf(courseIds)
+          .toArray();
+        const itemIds = items.map((i) => i.id);
+
+        if (itemIds.length > 0) {
+          await db.attempts.where('itemId').anyOf(itemIds).delete();
+          await db.exercises.where('itemId').anyOf(itemIds).delete();
+          await db.items.where('id').anyOf(itemIds).delete();
+        }
+
+        if (lessonIds.length > 0) {
+          await db.lessons.where('id').anyOf(lessonIds).delete();
+        }
+
+        await db.courses.where('id').anyOf(courseIds).delete();
+      }
+
+      await db.profiles.delete(profileId);
+    }
+  );
+}
+
+export async function createCourse(
+  db: LangMeInDB,
+  input: {
+    profileId: string;
+    targetLanguage: LanguageCode;
+    level: CefrLevel;
+    placementDone: boolean;
+  }
+): Promise<Course> {
+  const course: Course = {
+    id: crypto.randomUUID(),
+    profileId: input.profileId,
+    targetLanguage: input.targetLanguage,
+    level: input.level,
+    placementDone: input.placementDone,
+    createdAt: Date.now(),
+  };
+  await db.courses.add(course);
+  return course;
+}
+
+export async function listCoursesForProfile(
+  db: LangMeInDB,
+  profileId: string
+): Promise<Course[]> {
+  const courses = await db.courses
+    .where('profileId')
+    .equals(profileId)
+    .toArray();
+  return courses.sort((a, b) => a.createdAt - b.createdAt);
+}
+
+export async function getCourse(
+  db: LangMeInDB,
+  courseId: string
+): Promise<Course | undefined> {
+  return db.courses.get(courseId);
+}
+
+export async function updateCourseLevel(
+  db: LangMeInDB,
+  courseId: string,
+  level: CefrLevel,
+  placementDone?: boolean
+): Promise<void> {
+  const patch: Partial<Course> = { level };
+  if (placementDone !== undefined) {
+    patch.placementDone = placementDone;
+  }
+  await db.courses.update(courseId, patch);
+}
+
+export async function saveGeneratedLesson(
+  db: LangMeInDB,
+  input: {
+    courseId: string;
+    topic: string;
+    level: CefrLevel;
+    generated: GeneratedLesson;
+  }
+): Promise<{ lesson: Lesson; items: VocabItem[]; exercises: Exercise[] }> {
+  const now = Date.now();
+  const lessonId = crypto.randomUUID();
+  const lesson: Lesson = {
+    id: lessonId,
+    courseId: input.courseId,
+    topic: input.topic.trim(),
+    level: input.level,
+    status: 'in_progress',
+    createdAt: now,
+  };
+
+  const items: VocabItem[] = input.generated.items.map((item) => ({
+    id: crypto.randomUUID(),
+    courseId: input.courseId,
+    lessonId,
+    term: item.term,
+    translation: item.translation,
+    ...(item.romanization ? { romanization: item.romanization } : {}),
+    example: item.example,
+    mastery: 0,
+    dueAt: null,
+  }));
+
+  const exercises: Exercise[] = input.generated.exercises.map((ex, idx) => ({
+    id: crypto.randomUUID(),
+    lessonId,
+    itemId: items[ex.itemIndex].id,
+    type: ex.type,
+    payload: ex.payload,
+    orderIndex: idx,
+    createdAt: now + idx,
+  }));
+
+  await db.transaction(
+    'rw',
+    [db.lessons, db.items, db.exercises],
+    async () => {
+      await db.lessons.add(lesson);
+      await db.items.bulkAdd(items);
+      await db.exercises.bulkAdd(exercises);
+    }
+  );
+
+  return { lesson, items, exercises };
+}
+
+export async function getInProgressLesson(
+  db: LangMeInDB,
+  courseId: string
+): Promise<Lesson | null> {
+  const lessons = await db.lessons
+    .where('[courseId+status]')
+    .equals([courseId, 'in_progress'])
+    .toArray();
+  if (lessons.length === 0) return null;
+  lessons.sort((a, b) => b.createdAt - a.createdAt);
+  return lessons[0];
+}
+
+export interface LessonBundle {
+  lesson: Lesson;
+  items: VocabItem[];
+  exercises: Exercise[];
+  answeredExerciseIds: Set<string>;
+}
+
+export async function getLessonBundle(
+  db: LangMeInDB,
+  lessonId: string
+): Promise<LessonBundle | null> {
+  const lesson = await db.lessons.get(lessonId);
+  if (!lesson) return null;
+
+  const [items, exercises] = await Promise.all([
+    db.items.where('lessonId').equals(lessonId).toArray(),
+    db.exercises.where('lessonId').equals(lessonId).toArray(),
+  ]);
+
+  exercises.sort(
+    (a, b) => (a.orderIndex ?? a.createdAt) - (b.orderIndex ?? b.createdAt)
+  );
+
+  const exerciseIds = exercises.map((e) => e.id);
+  const attempts =
+    exerciseIds.length > 0
+      ? await db.attempts.where('exerciseId').anyOf(exerciseIds).toArray()
+      : [];
+
+  return {
+    lesson,
+    items,
+    exercises,
+    answeredExerciseIds: new Set(attempts.map((a) => a.exerciseId)),
+  };
+}
+
+export async function markLessonCompleted(
+  db: LangMeInDB,
+  lessonId: string
+): Promise<void> {
+  await db.lessons.update(lessonId, { status: 'completed' });
+}
+
+export async function listItemsForCourse(
+  db: LangMeInDB,
+  courseId: string
+): Promise<VocabItem[]> {
+  return db.items.where('courseId').equals(courseId).toArray();
+}
+
+export async function getDueItemsForCourse(
+  db: LangMeInDB,
+  courseId: string,
+  nowMs = Date.now(),
+  limit = 20
+): Promise<VocabItem[]> {
+  const items = await listItemsForCourse(db, courseId);
+  return getDueItems(items, nowMs, limit);
+}
+
+export async function getExercisesForItems(
+  db: LangMeInDB,
+  itemIds: readonly string[]
+): Promise<Map<string, Exercise[]>> {
+  const grouped = new Map<string, Exercise[]>();
+  for (const id of itemIds) {
+    grouped.set(id, []);
+  }
+  if (itemIds.length === 0) return grouped;
+
+  const exercises = await db.exercises
+    .where('itemId')
+    .anyOf([...itemIds])
+    .toArray();
+  for (const ex of exercises) {
+    const bucket = grouped.get(ex.itemId);
+    if (bucket) {
+      bucket.push(ex);
+    }
+  }
+  return grouped;
+}
+
+export async function saveReviewExercises(
+  db: LangMeInDB,
+  entries: ReadonlyArray<{
+    itemId: string;
+    type: ExerciseType;
+    payload: ExercisePayload;
+  }>
+): Promise<Exercise[]> {
+  if (entries.length === 0) return [];
+  const now = Date.now();
+  const created: Exercise[] = entries.map((entry, idx) => ({
+    id: crypto.randomUUID(),
+    lessonId: null,
+    itemId: entry.itemId,
+    type: entry.type,
+    payload: entry.payload,
+    createdAt: now + idx,
+  }));
+  await db.exercises.bulkAdd(created);
+  return created;
+}
+
+export async function recordAttemptAndUpdateItem(
+  db: LangMeInDB,
+  input: {
+    exerciseId: string;
+    itemId: string;
+    exerciseType: ExerciseType;
+    correct: boolean;
+    hintUsed: boolean;
+    shouldUpdateMastery: boolean;
+    nowMs?: number;
+  }
+): Promise<void> {
+  const now = input.nowMs ?? Date.now();
+  const attempt: Attempt = {
+    id: crypto.randomUUID(),
+    exerciseId: input.exerciseId,
+    itemId: input.itemId,
+    correct: input.correct,
+    hintUsed: input.hintUsed,
+    answeredAt: now,
+  };
+
+  await db.transaction('rw', [db.attempts, db.items], async () => {
+    await db.attempts.add(attempt);
+
+    if (input.shouldUpdateMastery) {
+      const item = await db.items.get(input.itemId);
+      if (item) {
+        const effectiveCorrect = input.correct && !input.hintUsed;
+        const next = computeNextReview(item.mastery, effectiveCorrect, now);
+        await db.items.update(input.itemId, {
+          mastery: next.mastery,
+          dueAt: next.dueAt,
+          lastExerciseType: input.exerciseType,
+        });
+      }
+    } else {
+      await db.items.update(input.itemId, {
+        lastExerciseType: input.exerciseType,
+      });
+    }
+  });
+}
