@@ -48,6 +48,7 @@ export interface ExerciseRunnerProps {
     langCode: LanguageCode,
     rate?: number
   ) => Promise<void> | void;
+  defaultAudioRate?: number;
   voiceAvailableOverride?: boolean;
 }
 
@@ -70,9 +71,10 @@ export function ExerciseRunner({
   onRecordAnswer,
   onComplete,
   onSpeakText,
+  defaultAudioRate = 1,
   voiceAvailableOverride,
 }: ExerciseRunnerProps) {
-  function playAudio(text: string, rate = 1) {
+  function playAudio(text: string, rate = defaultAudioRate) {
     if (onSpeakText) {
       void onSpeakText(text, targetLanguage, rate);
     } else {
@@ -354,7 +356,7 @@ export function ExerciseRunner({
               <div className="flex flex-wrap gap-2.5">
                 <button
                   type="button"
-                  onClick={() => playAudio(payload.spokenText, 1)}
+                  onClick={() => playAudio(payload.spokenText, defaultAudioRate)}
                   className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700"
                 >
                   <Volume2 className="w-4 h-4" />

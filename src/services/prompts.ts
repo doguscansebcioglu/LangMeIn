@@ -1,4 +1,7 @@
-import { getLanguageCurriculumFocus } from '../content/curriculumRegistry';
+import {
+  getCefrSpeechProfile,
+  getLanguageCurriculumFocus,
+} from '../content/curriculumRegistry';
 import { getLanguageInfo } from '../domain/languages';
 import type {
   CefrLevel,
@@ -72,6 +75,7 @@ export function buildLessonPrompts(params: {
     params.targetLanguage,
     params.level
   );
+  const speechProfile = getCefrSpeechProfile(params.level);
 
   const systemInstruction =
     `You are a warm, expert ${targetInfo.name} teacher designing a structured PPP (Present -> Practice -> Produce) lesson ` +
@@ -89,7 +93,7 @@ export function buildLessonPrompts(params: {
     `CEFR ${params.level} ${targetInfo.name} Curriculum Focus:\n` +
     `- Key grammar targets: ${curriculumFocus.grammarMilestones}\n` +
     `- High-yield learner traps to proactively explain/notice: ${curriculumFocus.commonTraps}\n` +
-    `Apply language-learning pedagogy across all five sections:\n` +
+    `Apply language-learning pedagogy across all five sections (keep dialogue sentences within "${speechProfile.sentenceLengthLimit}" and vocabulary within "${speechProfile.vocabularyScope}"):\n` +
     `1. "dialogue": A realistic mini-dialogue (Comprehensible Input, 4 to 6 natural lines) introducing the lesson words/chunks in context.\n` +
     `   - "title" and "setting" (concise context note in ${nativeInfo.name}).\n` +
     `   - "lines": array of 4–6 lines ({ speaker, text in ${targetInfo.name}, translation in ${nativeInfo.name}${params.targetLanguage === 'ja' ? ', romanization in romaji' : ''} }).\n` +
@@ -159,6 +163,7 @@ export function buildLiveTeacherSystemInstruction(params: {
     params.targetLanguage,
     params.level
   );
+  const speechProfile = getCefrSpeechProfile(params.level);
   const topicText = params.topic?.trim();
   const vocabBlock =
     params.vocabTerms && params.vocabTerms.length > 0
@@ -218,11 +223,18 @@ export function buildLiveTeacherSystemInstruction(params: {
   const modeRules =
     params.mode === 'immersion'
       ? `Language rule: Speak ONLY in ${targetInfo.name} throughout the session. Never switch to ${nativeInfo.name}. If the learner gets stuck, paraphrase using simpler ${targetInfo.name} words (i+1) and give conversational choices.`
-      : `Language rule (Guided Bilingual Coach): Speak primarily in natural ${targetInfo.name} tuned slightly above CEFR ${params.level} (Comprehensible Input i+1). When introducing a new grammar rule, correcting a mistake, or when the learner asks or struggles, switch briefly and warmly into ${nativeInfo.name} to explain WHY, then return right back into ${targetInfo.name}.`;
+      : `Language rule (Guided Bilingual Coach): Speak primarily in natural ${targetInfo.name} calibrated strictly to CEFR ${params.level}. ${speechProfile.nativeSupportRatio}`;
 
   return (
     `You are a structured, attentive human ${targetInfo.name} voice teacher speaking live with a ${nativeInfo.name} learner at CEFR ${params.level}. ` +
     `${modeRules}\n` +
+    `Spoken Complexity & Delivery Envelope (STRICTLY ENFORCE for CEFR ${params.level} in ${targetInfo.name}):\n` +
+    `- Speaking pace: ${speechProfile.pacingInstruction}\n` +
+    `- Sentence length: ${speechProfile.sentenceLengthLimit}\n` +
+    `- Vocabulary range: ${speechProfile.vocabularyScope}\n` +
+    `- Avoid at this level: ${speechProfile.forbiddenForms}\n` +
+    `- Lexical fallback rule: If you ever use a word above CEFR ${params.level}, immediately paraphrase it in simpler words.\n` +
+    `- Dynamic intra-session tuning: If the learner answers easily with accurate longer sentences, gently step up one notch; if they hesitate or miss twice, simplify immediately to shorter basic sentences.\n` +
     `CEFR ${params.level} ${targetInfo.name} Curriculum Grounding:\n` +
     `- Key grammar targets for this level: ${curriculumFocus.grammarMilestones}\n` +
     `- Watch closely for these common learner traps and address them clearly: ${curriculumFocus.commonTraps}\n` +

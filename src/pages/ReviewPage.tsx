@@ -14,6 +14,7 @@ import {
   recordAttemptAndUpdateItem,
   saveReviewExercises,
 } from '../db/repository';
+import { getCefrSpeechProfile } from '../content/curriculumRegistry';
 import { getActiveApiKey, getGeminiVoiceKey, isProfileTtsEnabled } from '../domain/aiConfig';
 import { getLanguageInfo } from '../domain/languages';
 import {
@@ -208,6 +209,8 @@ export function ReviewPage() {
       isOnline
   );
 
+  const levelSpeechRate = getCefrSpeechProfile(course.level).defaultAudioRate;
+
   return (
     <ExerciseRunner
       initialSession={initialSession}
@@ -217,6 +220,7 @@ export function ReviewPage() {
       onRecordAnswer={handleRecordAnswer}
       onComplete={(stats) => setCompletedStats(stats)}
       onSpeakText={speakLessonAudio}
+      defaultAudioRate={levelSpeechRate}
       voiceAvailableOverride={hdTtsReady ? true : undefined}
     />
   );

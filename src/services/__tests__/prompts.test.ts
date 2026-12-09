@@ -117,4 +117,26 @@ describe('pedagogical prompts v2', () => {
     expect(prompt).toContain('Perfekt (haben vs sein)');
     expect(prompt).toContain('show_whiteboard_card');
   });
+
+  it('calibrates spoken sentence length, pacing, banned forms, and dynamic step-up/down by CEFR level', () => {
+    const a1En = buildLiveTeacherSystemInstruction({
+      nativeLanguage: 'tr',
+      targetLanguage: 'en',
+      level: 'A1',
+      mode: 'coach',
+    });
+    expect(a1En).toContain('5-8 words');
+    expect(a1En.toLowerCase()).toContain('phrasal');
+    expect(a1En.toLowerCase()).toContain('0.8x');
+    expect(a1En.toLowerCase()).toContain('simplify');
+
+    const c1En = buildLiveTeacherSystemInstruction({
+      nativeLanguage: 'tr',
+      targetLanguage: 'en',
+      level: 'C1',
+      mode: 'immersion',
+    });
+    expect(c1En.toLowerCase()).toContain('native');
+    expect(c1En).not.toContain('5-8 words');
+  });
 });

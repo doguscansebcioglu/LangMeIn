@@ -155,6 +155,19 @@ describe('LiveTeacherPage', () => {
     await user.click(screen.getByRole('button', { name: /send/i }));
     expect(sendTextMock).toHaveBeenCalledWith('Un cafe por favor');
     expect(await screen.findByText('Un cafe por favor')).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', { name: /simpler & slower/i })
+    );
+    expect(sendTextMock).toHaveBeenCalledWith(
+      expect.stringMatching(/slow down/i)
+    );
+    const savedNotes = await db.teacherNotes.toArray();
+    expect(
+      savedNotes.some(
+        (n) => n.category === 'preference' && /slower/i.test(n.content)
+      )
+    ).toBe(true);
   });
 
   it('starts topic-free adaptive grammar lesson by default, updates Dexie notebook/progress via live tools, and renders Teacher Whiteboard cards', async () => {

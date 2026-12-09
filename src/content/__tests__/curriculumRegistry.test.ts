@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CEFR_LEVELS, LANGUAGES } from '../../domain/languages';
 import {
   PEDAGOGY_PLAYBOOK_MD,
+  getCefrSpeechProfile,
   getCurriculumGuide,
   getLanguageCheatSheet,
   getLanguageCurriculumFocus,
@@ -35,5 +36,18 @@ describe('curriculumRegistry', () => {
 
     const jaA1 = getLanguageCurriculumFocus('ja', 'A1');
     expect(jaA1.grammarMilestones).toContain('N5');
+  });
+
+  it('provides distinct CEFR speech calibration profiles and audio rates from A1 to C2', () => {
+    const a1 = getCefrSpeechProfile('A1');
+    const a2 = getCefrSpeechProfile('A2');
+    const b2 = getCefrSpeechProfile('B2');
+    const c1 = getCefrSpeechProfile('C1');
+
+    expect(a1.defaultAudioRate).toBeLessThan(a2.defaultAudioRate);
+    expect(a2.defaultAudioRate).toBeLessThan(b2.defaultAudioRate);
+    expect(a1.sentenceLengthLimit).toContain('5-8 words');
+    expect(a1.forbiddenForms.toLowerCase()).toContain('phrasal');
+    expect(c1.pacingInstruction.toLowerCase()).toContain('native');
   });
 });

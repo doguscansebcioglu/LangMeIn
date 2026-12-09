@@ -20,7 +20,10 @@ import {
 import { LiveTeacherRoom } from '../components/LiveTeacherRoom';
 import { MarkdownView } from '../components/MarkdownView';
 import { SessionSummaryCard } from '../components/SessionSummaryCard';
-import { getLanguageCheatSheet } from '../content/curriculumRegistry';
+import {
+  getCefrSpeechProfile,
+  getLanguageCheatSheet,
+} from '../content/curriculumRegistry';
 import { useApp } from '../context/AppContext';
 import {
   getCourse,
@@ -261,6 +264,7 @@ export function LessonPage() {
   );
   const targetLang = course.targetLanguage;
   const targetInfo = getLanguageInfo(targetLang);
+  const levelSpeechRate = getCefrSpeechProfile(course.level).defaultAudioRate;
 
   if (showDoneSummary && completedStats) {
     return (
@@ -284,6 +288,7 @@ export function LessonPage() {
         onRecordAnswer={handleRecordAnswer}
         onComplete={handlePracticeComplete}
         onSpeakText={speakLessonAudio}
+        defaultAudioRate={levelSpeechRate}
         voiceAvailableOverride={hdTtsReady ? true : undefined}
       />
     );
@@ -388,7 +393,13 @@ export function LessonPage() {
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => void speakLessonAudio(line.text, targetLang)}
+                        onClick={() =>
+                          void speakLessonAudio(
+                            line.text,
+                            targetLang,
+                            levelSpeechRate
+                          )
+                        }
                         aria-label={`Play line ${idx + 1}`}
                         className="inline-flex items-center gap-1 rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
                       >
@@ -516,7 +527,13 @@ export function LessonPage() {
                     </span>
                     <button
                       type="button"
-                      onClick={() => void speakLessonAudio(item.term, targetLang)}
+                      onClick={() =>
+                        void speakLessonAudio(
+                          item.term,
+                          targetLang,
+                          levelSpeechRate
+                        )
+                      }
                       aria-label={`Listen to ${item.term}`}
                       className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50"
                     >
@@ -578,6 +595,7 @@ export function LessonPage() {
             onRecordAnswer={handleRecordAnswer}
             onComplete={handlePracticeComplete}
             onSpeakText={speakLessonAudio}
+            defaultAudioRate={levelSpeechRate}
             voiceAvailableOverride={hdTtsReady ? true : undefined}
           />
         ))}

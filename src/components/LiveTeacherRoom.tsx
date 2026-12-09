@@ -512,6 +512,38 @@ export function LiveTeacherRoom({
     setTextInput('');
   }
 
+  async function handlePaceAdjustment(direction: 'simpler' | 'harder') {
+    if (!connectionRef.current) return;
+    if (direction === 'simpler') {
+      handleSendText(
+        `Please slow down your speaking speed, use shorter basic sentences suited for ${level}, and use simpler words.`
+      );
+      if (courseId) {
+        await addTeacherNote(db, {
+          courseId,
+          category: 'preference',
+          content: `Learner prefers slower, simpler ${level} sentences.`,
+          unitId: activeGrammarUnit?.id,
+        });
+        onCurriculumDataChanged?.();
+      }
+      return;
+    }
+
+    handleSendText(
+      `You can speak at a natural pace and challenge me with slightly richer vocabulary.`
+    );
+    if (courseId) {
+      await addTeacherNote(db, {
+        courseId,
+        category: 'preference',
+        content: `Learner feels comfortable with faster, more challenging phrasing at ${level}.`,
+        unitId: activeGrammarUnit?.id,
+      });
+      onCurriculumDataChanged?.();
+    }
+  }
+
   if (!geminiApiKey) {
     return (
       <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 space-y-3">
@@ -760,14 +792,21 @@ export function LiveTeacherRoom({
               </span>
             </div>
 
-            {/* Quick pedagogy prompts */}
+            {/* Quick pedagogy & pace controls */}
             <div className="flex flex-wrap gap-1.5">
               <button
                 type="button"
-                onClick={() => handleSendText('Please repeat that more slowly.')}
-                className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                onClick={() => void handlePaceAdjustment('simpler')}
+                className="rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-800 hover:bg-indigo-100"
               >
-                Repeat slower
+                Simpler &amp; Slower
+              </button>
+              <button
+                type="button"
+                onClick={() => void handlePaceAdjustment('harder')}
+                className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800 hover:bg-emerald-100"
+              >
+                More Challenging
               </button>
               {mode === 'coach' && (
                 <button

@@ -43,6 +43,102 @@ export interface CurriculumFocus {
   commonTraps: string;
 }
 
+export interface CefrSpeechProfile {
+  level: CefrLevel;
+  sentenceLengthLimit: string;
+  pacingInstruction: string;
+  vocabularyScope: string;
+  forbiddenForms: string;
+  nativeSupportRatio: string;
+  defaultAudioRate: number;
+}
+
+const CEFR_SPEECH_PROFILES: Record<CefrLevel, CefrSpeechProfile> = {
+  A1: {
+    level: 'A1',
+    sentenceLengthLimit: '5-8 words max per sentence (1 simple clause only).',
+    pacingInstruction:
+      'Speak slowly and clearly (~0.8x calm pace), enunciating words carefully with brief 0.5s pauses between sentences.',
+    vocabularyScope:
+      'Top ~500 everyday survival words only; always paraphrase if a word seems unfamiliar.',
+    forbiddenForms:
+      'Strictly avoid phrasal verbs, idioms, slang, passive voice, or nested subordinate clauses.',
+    nativeSupportRatio:
+      'In Coach mode, explain rules clearly using ~30-40% native language, then return right back into simple target phrases.',
+    defaultAudioRate: 0.85,
+  },
+  A2: {
+    level: 'A2',
+    sentenceLengthLimit:
+      '7-12 words per sentence (1-2 simple clauses linked by and/but/because/so).',
+    pacingInstruction:
+      'Speak slightly slower than native speed (~0.9x clear unhurried pace) with clean pauses between ideas.',
+    vocabularyScope:
+      'Everyday ~1,500 high-frequency words for routines, travel, shopping, and simple stories.',
+    forbiddenForms:
+      'Avoid obscure slang, layered relative clauses, and multi-word phrasal idioms unless explicitly taught.',
+    nativeSupportRatio:
+      'In Coach mode, switch to native language briefly (~15-25%) for rule explanations or when the learner hesitates.',
+    defaultAudioRate: 0.95,
+  },
+  B1: {
+    level: 'B1',
+    sentenceLengthLimit:
+      '10-16 words per sentence with clear everyday connectors and first/second conditionals.',
+    pacingInstruction:
+      'Speak at a steady, natural everyday pace, slowing briefly only when introducing an unfamiliar expression.',
+    vocabularyScope:
+      'Core ~2,500-3,500 words; introduce common idioms only if explained simply in context.',
+    forbiddenForms:
+      'Avoid dense academic jargon, literary archaisms, or rapid slang contractions.',
+    nativeSupportRatio:
+      'Keep ~90% in the target language; use native language only for subtle grammar traps or when asked.',
+    defaultAudioRate: 1.0,
+  },
+  B2: {
+    level: 'B2',
+    sentenceLengthLimit:
+      'Natural varied sentence lengths with smooth narrative transitions and hypotheticals.',
+    pacingInstruction:
+      'Speak at natural conversational cadence with expressive intonation.',
+    vocabularyScope:
+      '~4,000-5,000 words including common phrasal verbs, workplace terms, and everyday figurative expressions.',
+    forbiddenForms:
+      'Explain rare domain-specific jargon briefly in context.',
+    nativeSupportRatio:
+      'Stay ~95%+ in target language; switch to native language only on explicit request.',
+    defaultAudioRate: 1.0,
+  },
+  C1: {
+    level: 'C1',
+    sentenceLengthLimit:
+      'Flexible complex syntax including cleft emphasis, inversion, and nuanced concessions.',
+    pacingInstruction:
+      'Speak at full native conversational pace with subtle pragmatic tone.',
+    vocabularyScope:
+      '~8,000+ words including idiomatic collocations, abstract debate terms, and formal/casual register shifts.',
+    forbiddenForms:
+      'None — embrace authentic phrasing and only paraphrase rare technical terms if asked.',
+    nativeSupportRatio:
+      'Stay virtually 100% in the target language unless asked to contrast subtle translation nuance.',
+    defaultAudioRate: 1.0,
+  },
+  C2: {
+    level: 'C2',
+    sentenceLengthLimit:
+      'Native-level rhetorical compression, stylistic variation, and effortless discourse.',
+    pacingInstruction:
+      'Full natural native speed, rhythm, understatement, and conversational humor.',
+    vocabularyScope:
+      'Unrestricted idiomatic, literary, cultural, and domain-specific breadth.',
+    forbiddenForms:
+      'None — challenge the learner with authentic native subtlety.',
+    nativeSupportRatio:
+      'Remain 100% in target language (except subtle translation comparisons if explicitly requested).',
+    defaultAudioRate: 1.0,
+  },
+};
+
 const FOCUS_MAP: Record<LanguageCode, Record<CefrLevel, CurriculumFocus>> = {
   en: {
     A1: {
@@ -241,4 +337,8 @@ export function getLanguageCurriculumFocus(
   level: CefrLevel
 ): CurriculumFocus {
   return FOCUS_MAP[code][level];
+}
+
+export function getCefrSpeechProfile(level: CefrLevel): CefrSpeechProfile {
+  return CEFR_SPEECH_PROFILES[level];
 }
