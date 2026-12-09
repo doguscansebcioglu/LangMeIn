@@ -1,7 +1,11 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import basicSsl from '@vitejs/plugin-basic-ssl';
 import { VitePWA } from 'vite-plugin-pwa';
+
+const enableHttps =
+  !process.env.VITEST && process.env.VITE_DISABLE_HTTPS !== 'true';
 
 export default defineConfig({
   server: {
@@ -11,6 +15,15 @@ export default defineConfig({
     allowedHosts: ['.ts.net', 'desktop-1jlnm1c'],
   },
   plugins: [
+    ...(enableHttps
+      ? [
+          basicSsl({
+            name: 'langmein-local',
+            domains: ['localhost', '127.0.0.1', '100.65.55.121', 'desktop-1jlnm1c'],
+            ttlDays: 365,
+          }),
+        ]
+      : []),
     react(),
     tailwindcss(),
     VitePWA({
