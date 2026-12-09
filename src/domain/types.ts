@@ -60,6 +60,9 @@ export interface Profile {
   aiProvider?: AiProvider;
   openRouterApiKey?: string | null;
   openRouterModel?: string;
+  geminiModel?: string;
+  ttsEnabled?: boolean;
+  ttsVoice?: string;
   createdAt: number;
 }
 
@@ -72,12 +75,63 @@ export interface Course {
   createdAt: number;
 }
 
+export type LessonStage =
+  | 'immerse'
+  | 'explain'
+  | 'practice'
+  | 'speak'
+  | 'completed';
+
+export type LiveTeacherMode = 'coach' | 'immersion';
+
+export interface DialogueLine {
+  speaker: string;
+  text: string;
+  translation: string;
+  romanization?: string;
+}
+
+export interface LessonDialogue {
+  title: string;
+  setting: string;
+  lines: DialogueLine[];
+}
+
+export interface LessonGrammarPattern {
+  title: string;
+  explanation: string;
+  example: string;
+}
+
+export interface LessonTeachingNotes {
+  overview: string;
+  patterns: LessonGrammarPattern[];
+  culturalTip: string;
+}
+
+export interface LessonRoleplayPrompt {
+  scenario: string;
+  teacherRole: string;
+  learnerGoal: string;
+}
+
+export interface CachedAudioClip {
+  key: string;
+  mimeType: string;
+  base64Data: string;
+  createdAt: number;
+}
+
 export interface Lesson {
   id: string;
   courseId: string;
   topic: string;
   level: CefrLevel;
   status: 'in_progress' | 'completed';
+  stage?: LessonStage;
+  dialogue?: LessonDialogue;
+  teachingNotes?: LessonTeachingNotes;
+  roleplayPrompt?: LessonRoleplayPrompt;
   createdAt: number;
 }
 
@@ -135,6 +189,9 @@ export interface GeneratedExercise {
 }
 
 export interface GeneratedLesson {
+  dialogue?: LessonDialogue;
+  teachingNotes?: LessonTeachingNotes;
+  roleplayPrompt?: LessonRoleplayPrompt;
   items: GeneratedVocabItem[];
   exercises: GeneratedExercise[];
 }

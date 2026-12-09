@@ -1,6 +1,7 @@
 import Dexie, { type EntityTable } from 'dexie';
 import type {
   Attempt,
+  CachedAudioClip,
   Course,
   Exercise,
   Lesson,
@@ -15,6 +16,7 @@ export class LangMeInDB extends Dexie {
   items!: EntityTable<VocabItem, 'id'>;
   exercises!: EntityTable<Exercise, 'id'>;
   attempts!: EntityTable<Attempt, 'id'>;
+  audioCache!: EntityTable<CachedAudioClip, 'key'>;
 
   constructor(name = 'LangMeInDB') {
     super(name);
@@ -25,6 +27,15 @@ export class LangMeInDB extends Dexie {
       items: 'id, courseId, lessonId, [courseId+dueAt]',
       exercises: 'id, lessonId, itemId',
       attempts: 'id, exerciseId, itemId, answeredAt',
+    });
+    this.version(2).stores({
+      profiles: 'id, createdAt',
+      courses: 'id, profileId, [profileId+targetLanguage]',
+      lessons: 'id, courseId, [courseId+status], createdAt',
+      items: 'id, courseId, lessonId, [courseId+dueAt]',
+      exercises: 'id, lessonId, itemId',
+      attempts: 'id, exerciseId, itemId, answeredAt',
+      audioCache: 'key, createdAt',
     });
   }
 }

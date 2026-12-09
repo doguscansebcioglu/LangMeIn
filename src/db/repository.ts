@@ -2,6 +2,7 @@ import { computeNextReview, getDueItems } from '../domain/spacedRepetition';
 import type {
   AiProvider,
   Attempt,
+  CachedAudioClip,
   CefrLevel,
   Course,
   Exercise,
@@ -10,9 +11,12 @@ import type {
   GeneratedLesson,
   LanguageCode,
   Lesson,
+  LessonStage,
   Profile,
   VocabItem,
 } from '../domain/types';
+
+export const MAX_AUDIO_CACHE_ENTRIES = 200;
 import type { LangMeInDB } from './database';
 import { generateId } from '../utils/id';
 
@@ -58,6 +62,9 @@ export async function updateProfileAiSettings(
     apiKey?: string | null;
     openRouterApiKey?: string | null;
     openRouterModel?: string;
+    geminiModel?: string;
+    ttsEnabled?: boolean;
+    ttsVoice?: string;
   }
 ): Promise<void> {
   await db.profiles.update(profileId, patch);
@@ -184,6 +191,14 @@ export async function saveGeneratedLesson(
     topic: input.topic.trim(),
     level: input.level,
     status: 'in_progress',
+    ...(input.generated.dialogue ? { stage: 'immerse' as const } : {}),
+    ...(input.generated.dialogue ? { dialogue: input.generated.dialogue } : {}),
+    ...(input.generated.teachingNotes
+      ? { teachingNotes: input.generated.teachingNotes }
+      : {}),
+    ...(input.generated.roleplayPrompt
+      ? { roleplayPrompt: input.generated.roleplayPrompt }
+      : {}),
     createdAt: now,
   };
 
@@ -272,11 +287,58 @@ export async function getLessonBundle(
   };
 }
 
+export async function listLessonsForCourse(
+  db: LangMeInDB,
+  courseId: string
+): Promise<Lesson[]> {
+  const lessons = await db.lessons.where('courseId').equals(courseId).toArray();
+  return lessons.sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export async function updateLessonStage(
+  db: LangMeInDB,
+  lessonId: string,
+  stage: LessonStage
+): Promise<void> {
+  const patch: Partial<Lesson> = { stage };
+  if (stage === 'completed') {
+    patch.status = 'completed';
+  }
+  await db.lessons.update(lessonId, patch);
+}
+
 export async function markLessonCompleted(
   db: LangMeInDB,
   lessonId: string
 ): Promise<void> {
-  await db.lessons.update(lessonId, { status: 'completed' });
+  await db.lessons.update(lessonId, { status: 'completed', stage: 'completed' });
+}
+
+export async function getCachedAudio(
+  db: LangMeInDB,
+  key: string
+): Promise<CachedAudioClip | undefined> {
+  return db.audioCache.get(key);
+}
+
+export async function putCachedAudio(
+  db: LangMeInDB,
+  clip: CachedAudioClip
+): Promise<void> {
+  await db.transaction('rw', [db.audioCache], async () => {
+    await db.audioCache.put(clip);
+    const total = await db.audioCache.count();
+    if (total > MAX_AUDIO_CACHE_ENTRIES) {
+      const overflow = total - MAX_AUDIO_CACHE_ENTRIES;
+      const oldest = await db.audioCache
+        .orderBy('createdAt')
+        .limit(overflow)
+        .toArray();
+      if (oldest.length > 0) {
+        await db.audioCache.bulkDelete(oldest.map((c) => c.key));
+      }
+    }
+  });
 }
 
 export async function listItemsForCourse(

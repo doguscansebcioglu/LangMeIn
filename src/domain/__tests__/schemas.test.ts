@@ -75,7 +75,41 @@ function makeValidLessonWire() {
     };
   });
 
-  return { items, exercises };
+  return {
+    dialogue: {
+      title: 'Coffee Chat',
+      setting: 'At a neighborhood cafe',
+      lines: [
+        {
+          speaker: 'Tutor',
+          text: 'Line 1 with term-0',
+          translation: 'Trans 1',
+          romanization: 'Roma 1',
+        },
+        { speaker: 'Alex', text: 'Line 2 with term-1', translation: 'Trans 2' },
+        { speaker: 'Tutor', text: 'Line 3 with term-2', translation: 'Trans 3' },
+        { speaker: 'Alex', text: 'Line 4 with term-3', translation: 'Trans 4' },
+      ],
+    },
+    teachingNotes: {
+      overview: 'Here is how speakers greet politely.',
+      patterns: [
+        {
+          title: 'Polite requests',
+          explanation: 'Use soft openers.',
+          example: 'Example sentence.',
+        },
+      ],
+      culturalTip: 'Always greet before ordering.',
+    },
+    roleplayPrompt: {
+      scenario: 'Ordering coffee',
+      teacherRole: 'Friendly barista',
+      learnerGoal: 'Order a drink politely',
+    },
+    items,
+    exercises,
+  };
 }
 
 describe('PlacementTestSchema', () => {
@@ -165,6 +199,23 @@ describe('GeneratedLessonWireSchema', () => {
     };
     const parsed = GeneratedLessonWireSchema.safeParse(raw);
     expect(parsed.success).toBe(false);
+  });
+
+  it('rejects lesson missing v2 dialogue, teachingNotes, or roleplayPrompt', () => {
+    const raw = makeValidLessonWire();
+    const { dialogue: _omitted, ...withoutDialogue } = raw;
+    expect(GeneratedLessonWireSchema.safeParse(withoutDialogue).success).toBe(
+      false
+    );
+
+    const tooFewLines = {
+      ...raw,
+      dialogue: {
+        ...raw.dialogue,
+        lines: raw.dialogue.lines.slice(0, 2),
+      },
+    };
+    expect(GeneratedLessonWireSchema.safeParse(tooFewLines).success).toBe(false);
   });
 });
 
@@ -299,5 +350,19 @@ describe('ProfileBackupSchema', () => {
       items: [{ ...validBackup.items[0], lessonId: 'missing-lesson' }],
     };
     expect(ProfileBackupSchema.safeParse(brokenRef).success).toBe(false);
+
+    const v2Backup = {
+      ...validBackup,
+      lessons: [
+        {
+          ...validBackup.lessons[0],
+          stage: 'speak',
+          dialogue: makeValidLessonWire().dialogue,
+          teachingNotes: makeValidLessonWire().teachingNotes,
+          roleplayPrompt: makeValidLessonWire().roleplayPrompt,
+        },
+      ],
+    };
+    expect(ProfileBackupSchema.safeParse(v2Backup).success).toBe(true);
   });
 });

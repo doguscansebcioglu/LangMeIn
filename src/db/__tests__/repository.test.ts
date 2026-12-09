@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDatabase, type LangMeInDB } from '../database';
 import {
+  MAX_AUDIO_CACHE_ENTRIES,
   createCourse,
   createProfile,
   deleteProfile,
+  getCachedAudio,
   getDueItemsForCourse,
   getExercisesForItems,
   getInProgressLesson,
@@ -11,12 +13,16 @@ import {
   getProfile,
   listCoursesForProfile,
   listItemsForCourse,
+  listLessonsForCourse,
   listProfiles,
   markLessonCompleted,
+  putCachedAudio,
   recordAttemptAndUpdateItem,
   saveGeneratedLesson,
   saveReviewExercises,
   updateCourseLevel,
+  updateLessonStage,
+  updateProfileAiSettings,
   updateProfileApiKey,
 } from '../repository';
 import type { GeneratedLesson } from '../../domain/types';
@@ -238,5 +244,92 @@ describe('repository', () => {
     expect(await db.items.toArray()).toHaveLength(8);
     expect(await db.exercises.toArray()).toHaveLength(10);
     expect(await db.attempts.toArray()).toHaveLength(0);
+  });
+
+  it('tracks v2 lesson stage, lists lessons newest-first, and updates profile Gemini/TTS preferences', async () => {
+    const db = freshDb();
+    const p = await createProfile(db, { name: 'Leo', nativeLanguage: 'en' });
+    await updateProfileAiSettings(db, p.id, {
+      geminiModel: 'gemini-3.5-flash-lite',
+      ttsEnabled: false,
+      ttsVoice: 'Kore',
+    });
+    const updatedProfile = await getProfile(db, p.id);
+    expect(updatedProfile?.geminiModel).toBe('gemini-3.5-flash-lite');
+    expect(updatedProfile?.ttsEnabled).toBe(false);
+    expect(updatedProfile?.ttsVoice).toBe('Kore');
+
+    const c = await createCourse(db, {
+      profileId: p.id,
+      targetLanguage: 'es',
+      level: 'A2',
+      placementDone: true,
+    });
+
+    const v2Gen: GeneratedLesson = {
+      ...makeGeneratedLesson('es'),
+      dialogue: {
+        title: 'Cafe',
+        setting: 'Ordering coffee',
+        lines: [
+          { speaker: 'A', text: 'Hola', translation: 'Hello' },
+          { speaker: 'B', text: 'Buenos dias', translation: 'Good morning' },
+          { speaker: 'A', text: 'Un cafe', translation: 'A coffee' },
+        ],
+      },
+      teachingNotes: {
+        overview: 'Polite cafe expressions.',
+        patterns: [{ title: 'Un cafe', explanation: 'Article + noun', example: 'Un cafe' }],
+        culturalTip: 'Greet first.',
+      },
+      roleplayPrompt: {
+        scenario: 'Ordering coffee',
+        teacherRole: 'Barista',
+        learnerGoal: 'Order politely',
+      },
+    };
+
+    const saved = await saveGeneratedLesson(db, {
+      courseId: c.id,
+      topic: 'Cafe',
+      level: 'A2',
+      generated: v2Gen,
+    });
+    expect(saved.lesson.stage).toBe('immerse');
+    expect(saved.lesson.dialogue?.title).toBe('Cafe');
+
+    await updateLessonStage(db, saved.lesson.id, 'speak');
+    let bundle = await getLessonBundle(db, saved.lesson.id);
+    expect(bundle?.lesson.stage).toBe('speak');
+    expect(bundle?.lesson.status).toBe('in_progress');
+
+    await updateLessonStage(db, saved.lesson.id, 'completed');
+    bundle = await getLessonBundle(db, saved.lesson.id);
+    expect(bundle?.lesson.stage).toBe('completed');
+    expect(bundle?.lesson.status).toBe('completed');
+
+    const list = await listLessonsForCourse(db, c.id);
+    expect(list).toHaveLength(1);
+    expect(list[0].id).toBe(saved.lesson.id);
+  });
+
+  it('caches audio clips in Dexie v2 audioCache and evicts oldest FIFO past 200 entries', async () => {
+    const db = freshDb();
+    expect(MAX_AUDIO_CACHE_ENTRIES).toBe(200);
+
+    for (let i = 0; i < 205; i += 1) {
+      await putCachedAudio(db, {
+        key: `es:Sulafat:word-${i}`,
+        mimeType: 'audio/wav',
+        base64Data: `data-${i}`,
+        createdAt: 1000 + i,
+      });
+    }
+
+    expect(await db.audioCache.count()).toBe(200);
+    expect(await getCachedAudio(db, 'es:Sulafat:word-0')).toBeUndefined();
+    expect(await getCachedAudio(db, 'es:Sulafat:word-4')).toBeUndefined();
+    expect((await getCachedAudio(db, 'es:Sulafat:word-5'))?.base64Data).toBe('data-5');
+    expect((await getCachedAudio(db, 'es:Sulafat:word-204'))?.base64Data).toBe('data-204');
   });
 });

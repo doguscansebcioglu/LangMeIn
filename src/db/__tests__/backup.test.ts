@@ -141,6 +141,7 @@ describe('backup export and import', () => {
     expect(term0?.dueAt).toBe(now + 86_400_000);
     expect(await db.exercises.toArray()).toHaveLength(22);
     expect(await db.attempts.toArray()).toHaveLength(2);
+    expect(await db.audioCache.count()).toBe(0);
   });
 
   it('rejects corrupt JSON and unsupported formatVersion without modifying the database', async () => {

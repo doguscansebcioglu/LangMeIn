@@ -249,8 +249,42 @@ const WireVocabItemSchema = z.object({
   example: nonEmptyString,
 });
 
+const DialogueLineWireSchema = z.object({
+  speaker: nonEmptyString,
+  text: nonEmptyString,
+  translation: nonEmptyString,
+  romanization: z.string().optional().nullable(),
+});
+
+const LessonDialogueWireSchema = z.object({
+  title: nonEmptyString,
+  setting: nonEmptyString,
+  lines: z.array(DialogueLineWireSchema).min(3).max(8),
+});
+
+const LessonPatternWireSchema = z.object({
+  title: nonEmptyString,
+  explanation: nonEmptyString,
+  example: nonEmptyString,
+});
+
+const LessonTeachingNotesWireSchema = z.object({
+  overview: nonEmptyString,
+  patterns: z.array(LessonPatternWireSchema).min(1).max(5),
+  culturalTip: nonEmptyString,
+});
+
+const LessonRoleplayPromptWireSchema = z.object({
+  scenario: nonEmptyString,
+  teacherRole: nonEmptyString,
+  learnerGoal: nonEmptyString,
+});
+
 export const GeneratedLessonWireSchema = z
   .object({
+    dialogue: LessonDialogueWireSchema,
+    teachingNotes: LessonTeachingNotesWireSchema,
+    roleplayPrompt: LessonRoleplayPromptWireSchema,
     items: z.array(WireVocabItemSchema).length(8),
     exercises: z.array(WireLessonExerciseSchema).length(10),
   })
@@ -292,6 +326,32 @@ export const GeneratedLessonWireSchema = z
   })
   .transform(
     (data): GeneratedLesson => ({
+      dialogue: {
+        title: data.dialogue.title.trim(),
+        setting: data.dialogue.setting.trim(),
+        lines: data.dialogue.lines.map((line) => ({
+          speaker: line.speaker.trim(),
+          text: line.text.trim(),
+          translation: line.translation.trim(),
+          ...(line.romanization?.trim()
+            ? { romanization: line.romanization.trim() }
+            : {}),
+        })),
+      },
+      teachingNotes: {
+        overview: data.teachingNotes.overview.trim(),
+        patterns: data.teachingNotes.patterns.map((p) => ({
+          title: p.title.trim(),
+          explanation: p.explanation.trim(),
+          example: p.example.trim(),
+        })),
+        culturalTip: data.teachingNotes.culturalTip.trim(),
+      },
+      roleplayPrompt: {
+        scenario: data.roleplayPrompt.scenario.trim(),
+        teacherRole: data.roleplayPrompt.teacherRole.trim(),
+        learnerGoal: data.roleplayPrompt.learnerGoal.trim(),
+      },
       items: data.items.map((item) => ({
         term: item.term.trim(),
         translation: item.translation.trim(),
@@ -431,6 +491,43 @@ export const ProfileBackupSchema = z
         topic: nonEmptyString,
         level: CefrLevelSchema,
         status: z.enum(['in_progress', 'completed']),
+        stage: z
+          .enum(['immerse', 'explain', 'practice', 'speak', 'completed'])
+          .optional(),
+        dialogue: z
+          .object({
+            title: nonEmptyString,
+            setting: nonEmptyString,
+            lines: z.array(
+              z.object({
+                speaker: nonEmptyString,
+                text: nonEmptyString,
+                translation: nonEmptyString,
+                romanization: z.string().optional(),
+              })
+            ),
+          })
+          .optional(),
+        teachingNotes: z
+          .object({
+            overview: nonEmptyString,
+            patterns: z.array(
+              z.object({
+                title: nonEmptyString,
+                explanation: nonEmptyString,
+                example: nonEmptyString,
+              })
+            ),
+            culturalTip: nonEmptyString,
+          })
+          .optional(),
+        roleplayPrompt: z
+          .object({
+            scenario: nonEmptyString,
+            teacherRole: nonEmptyString,
+            learnerGoal: nonEmptyString,
+          })
+          .optional(),
         createdAt: z.number(),
       })
     ),
@@ -601,6 +698,59 @@ const WIRE_EXERCISE_PROPERTIES = {
 export const LESSON_JSON_SCHEMA = {
   type: 'object',
   properties: {
+    dialogue: {
+      type: 'object',
+      description: '4 to 6 line natural mini-dialogue introducing the 8 target items in context.',
+      properties: {
+        title: { type: 'string' },
+        setting: { type: 'string' },
+        lines: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              speaker: { type: 'string' },
+              text: { type: 'string' },
+              translation: { type: 'string' },
+              romanization: { type: 'string' },
+            },
+            required: ['speaker', 'text', 'translation'],
+          },
+        },
+      },
+      required: ['title', 'setting', 'lines'],
+    },
+    teachingNotes: {
+      type: 'object',
+      description: 'Teacher explanations, grammar patterns, and cultural tip written in nativeLanguage.',
+      properties: {
+        overview: { type: 'string' },
+        patterns: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              title: { type: 'string' },
+              explanation: { type: 'string' },
+              example: { type: 'string' },
+            },
+            required: ['title', 'explanation', 'example'],
+          },
+        },
+        culturalTip: { type: 'string' },
+      },
+      required: ['overview', 'patterns', 'culturalTip'],
+    },
+    roleplayPrompt: {
+      type: 'object',
+      description: 'Live AI Teacher roleplay scenario grounded in the lesson.',
+      properties: {
+        scenario: { type: 'string' },
+        teacherRole: { type: 'string' },
+        learnerGoal: { type: 'string' },
+      },
+      required: ['scenario', 'teacherRole', 'learnerGoal'],
+    },
     items: {
       type: 'array',
       description: 'Exactly 8 vocabulary items.',
@@ -629,7 +779,13 @@ export const LESSON_JSON_SCHEMA = {
       },
     },
   },
-  required: ['items', 'exercises'],
+  required: [
+    'dialogue',
+    'teachingNotes',
+    'roleplayPrompt',
+    'items',
+    'exercises',
+  ],
 };
 
 export const REVIEW_BATCH_JSON_SCHEMA = {
