@@ -1,6 +1,6 @@
 # LangMeIn v2 — Guided Learning Platform & Live AI Voice Teacher
 
-Status: draft, awaiting approval
+Status: approved
 Date: 2026-12-09
 Builds on: [LangMeIn v1 Design](./2026-12-09-langmein-v1-design.md)
 
