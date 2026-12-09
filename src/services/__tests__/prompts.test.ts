@@ -52,4 +52,25 @@ describe('pedagogical prompts v2', () => {
     expect(immersion).toContain('ONLY in Spanish');
     expect(immersion).toContain('Job interview');
   });
+
+  it('grounds lesson and live teacher prompts in target language CEFR curriculum milestones and common traps', () => {
+    const lesson = buildLessonPrompts({
+      nativeLanguage: 'en',
+      targetLanguage: 'de',
+      level: 'A2',
+      topic: 'Travel',
+    });
+    expect(lesson.prompt).toContain('Perfekt');
+    expect(lesson.prompt).toContain('Dativ');
+
+    const live = buildLiveTeacherSystemInstruction({
+      nativeLanguage: 'en',
+      targetLanguage: 'ja',
+      level: 'A1',
+      mode: 'coach',
+      topic: 'Shopping',
+    });
+    expect(live).toContain('N5');
+    expect(live).toContain('kirei');
+  });
 });

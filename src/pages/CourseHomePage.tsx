@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   BookOpen,
+  BookOpenCheck,
   History,
   KeyRound,
   Mic,
@@ -252,7 +253,7 @@ export function CourseHomePage() {
       )}
 
       {/* Primary Action Cards */}
-      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div className="grid sm:grid-cols-2 gap-4">
         <div className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 text-emerald-700 font-semibold">
@@ -319,7 +320,7 @@ export function CourseHomePage() {
           )}
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col justify-between gap-4 sm:col-span-2 lg:col-span-1">
+        <div className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 text-violet-700 font-semibold">
               <Mic className="w-5 h-5" />
@@ -354,6 +355,25 @@ export function CourseHomePage() {
               <span>Connect to the internet for live voice.</span>
             </div>
           )}
+        </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2 text-amber-700 font-semibold">
+              <BookOpenCheck className="w-5 h-5" />
+              <span>Cheat Sheets &amp; Study Guides</span>
+            </div>
+            <p className="text-sm text-slate-600 mt-1.5">
+              Offline grammar tables, survival chunks, common mistake fixes,
+              and A1–C2 CEFR roadmap for {langInfo.name}.
+            </p>
+          </div>
+          <Link
+            to={`/course/${course.id}/guides`}
+            className="inline-flex items-center justify-center rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-900 hover:bg-amber-100"
+          >
+            Open Cheat Sheet &amp; Guides
+          </Link>
         </div>
       </div>
 

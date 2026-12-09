@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  BookOpenCheck,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -17,7 +18,9 @@ import {
   type ExerciseAnswerOutcome,
 } from '../components/ExerciseRunner';
 import { LiveTeacherRoom } from '../components/LiveTeacherRoom';
+import { MarkdownView } from '../components/MarkdownView';
 import { SessionSummaryCard } from '../components/SessionSummaryCard';
+import { getLanguageCheatSheet } from '../content/curriculumRegistry';
 import { useApp } from '../context/AppContext';
 import {
   getCourse,
@@ -74,6 +77,7 @@ export function LessonPage() {
   const [showDoneSummary, setShowDoneSummary] = useState(false);
   const [revealedLines, setRevealedLines] = useState<Set<number>>(new Set());
   const [showAllTranslations, setShowAllTranslations] = useState(false);
+  const [showCheatSheet, setShowCheatSheet] = useState(false);
   const [teacherMode, setTeacherMode] = useState<LiveTeacherMode>('coach');
   const [loading, setLoading] = useState(true);
 
@@ -437,9 +441,9 @@ export function LessonPage() {
               <BookOpen className="w-3.5 h-3.5" />
               <span>Stage 2 · Teacher Explanation &amp; Patterns</span>
             </div>
-            <p className="text-sm text-slate-800 leading-relaxed">
-              {notes.overview}
-            </p>
+            <div className="text-sm text-slate-800 leading-relaxed">
+              <MarkdownView content={notes.overview} />
+            </div>
 
             <div className="space-y-3">
               {notes.patterns.map((pat, idx) => (
@@ -450,7 +454,9 @@ export function LessonPage() {
                   <h3 className="text-sm font-bold text-slate-900">
                     {pat.title}
                   </h3>
-                  <p className="text-sm text-slate-700">{pat.explanation}</p>
+                  <div className="text-sm text-slate-700">
+                    <MarkdownView content={pat.explanation} />
+                  </div>
                   <p className="text-xs font-medium text-indigo-800 bg-white/80 rounded-lg px-2.5 py-1.5 border border-indigo-100">
                     Example: {pat.example}
                   </p>
@@ -465,6 +471,33 @@ export function LessonPage() {
                 {notes.culturalTip}
               </div>
             </div>
+
+            <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setShowCheatSheet((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+              >
+                <BookOpenCheck className="w-3.5 h-3.5" />
+                <span>
+                  {showCheatSheet
+                    ? `Hide ${targetInfo.name} Cheat Sheet`
+                    : `Show ${targetInfo.name} Quick Cheat Sheet`}
+                </span>
+              </button>
+              <Link
+                to={`/course/${course.id}/guides`}
+                className="text-xs font-medium text-indigo-600 underline hover:text-indigo-800"
+              >
+                Open full Study Guides
+              </Link>
+            </div>
+
+            {showCheatSheet && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 max-h-96 overflow-y-auto">
+                <MarkdownView content={getLanguageCheatSheet(targetLang)} />
+              </div>
+            )}
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-3">

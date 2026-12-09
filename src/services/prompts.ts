@@ -1,3 +1,4 @@
+import { getLanguageCurriculumFocus } from '../content/curriculumRegistry';
 import { getLanguageInfo } from '../domain/languages';
 import type {
   CefrLevel,
@@ -65,6 +66,10 @@ export function buildLessonPrompts(params: {
   const nativeInfo = getLanguageInfo(params.nativeLanguage);
   const targetInfo = getLanguageInfo(params.targetLanguage);
   const existingTerms = params.existingTerms ?? [];
+  const curriculumFocus = getLanguageCurriculumFocus(
+    params.targetLanguage,
+    params.level
+  );
 
   const systemInstruction =
     `You are a warm, expert ${targetInfo.name} teacher designing a structured PPP (Present -> Practice -> Produce) lesson ` +
@@ -79,6 +84,9 @@ export function buildLessonPrompts(params: {
 
   const prompt =
     `Create a ${params.level} ${targetInfo.name} guided lesson on topic "${params.topic}" for a ${nativeInfo.name} speaker.${avoidList}\n` +
+    `CEFR ${params.level} ${targetInfo.name} Curriculum Focus:\n` +
+    `- Key grammar targets: ${curriculumFocus.grammarMilestones}\n` +
+    `- High-yield learner traps to proactively explain/notice: ${curriculumFocus.commonTraps}\n` +
     `Apply language-learning pedagogy across all five sections:\n` +
     `1. "dialogue": A realistic mini-dialogue (Comprehensible Input, 4 to 6 natural lines) introducing the lesson words/chunks in context.\n` +
     `   - "title" and "setting" (concise context note in ${nativeInfo.name}).\n` +
@@ -141,6 +149,10 @@ export function buildLiveTeacherSystemInstruction(params: {
 }): string {
   const nativeInfo = getLanguageInfo(params.nativeLanguage);
   const targetInfo = getLanguageInfo(params.targetLanguage);
+  const curriculumFocus = getLanguageCurriculumFocus(
+    params.targetLanguage,
+    params.level
+  );
   const topicText = params.topic?.trim() || 'Everyday conversation';
   const vocabBlock =
     params.vocabTerms && params.vocabTerms.length > 0
@@ -158,6 +170,9 @@ export function buildLiveTeacherSystemInstruction(params: {
   return (
     `You are a patient, encouraging human ${targetInfo.name} voice teacher speaking live with a ${nativeInfo.name} learner at CEFR ${params.level}. ` +
     `${modeRules}\n` +
+    `CEFR ${params.level} ${targetInfo.name} Curriculum Grounding:\n` +
+    `- Key grammar targets for this level: ${curriculumFocus.grammarMilestones}\n` +
+    `- Watch closely for these common learner traps and recast gently: ${curriculumFocus.commonTraps}\n` +
     `Teaching style (Recasting & Socratic Elicitation):\n` +
     `- Keep each turn concise (1 to 3 spoken sentences) so this feels like a real back-and-forth conversation, never a long lecture.\n` +
     `- Never scold with harsh "Wrong!" alerts. When the learner makes a mistake, naturally recast the corrected ${targetInfo.name} phrase warmly in your reply and briefly highlight why only if helpful.\n` +

@@ -12,6 +12,7 @@ import { OnboardingPage } from './pages/OnboardingPage';
 import { PlacementPage } from './pages/PlacementPage';
 import { ReviewPage } from './pages/ReviewPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { StudyGuidesPage } from './pages/StudyGuidesPage';
 
 function HomeRedirect() {
   const { db, activeProfile, loading } = useApp();
@@ -131,6 +132,14 @@ export function AppRoutes() {
           element={
             <RequireProfile>
               <LiveTeacherPage />
+            </RequireProfile>
+          }
+        />
+        <Route
+          path="/course/:courseId/guides"
+          element={
+            <RequireProfile>
+              <StudyGuidesPage />
             </RequireProfile>
           }
         />

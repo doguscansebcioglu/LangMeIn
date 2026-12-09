@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Mic } from 'lucide-react';
+import { ArrowLeft, BookOpenCheck, Mic } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { LiveTeacherRoom } from '../components/LiveTeacherRoom';
+import { MarkdownView } from '../components/MarkdownView';
+import { getLanguageCheatSheet } from '../content/curriculumRegistry';
 import { useApp } from '../context/AppContext';
 import { getCourse } from '../db/repository';
 import { getGeminiVoiceKey, getProfileTtsVoice } from '../domain/aiConfig';
@@ -24,6 +26,7 @@ export function LiveTeacherPage() {
   const [course, setCourse] = useState<Course | null>(null);
   const [mode, setMode] = useState<LiveTeacherMode>('coach');
   const [topic, setTopic] = useState('Free conversation');
+  const [showCheatSheet, setShowCheatSheet] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -81,14 +84,30 @@ export function LiveTeacherPage() {
             transcripts.
           </p>
         </div>
-        <Link
-          to={`/course/${course.id}`}
-          className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Back</span>
-        </Link>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowCheatSheet((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+          >
+            <BookOpenCheck className="w-3.5 h-3.5" />
+            <span>{showCheatSheet ? 'Hide Cheat Sheet' : 'Cheat Sheet'}</span>
+          </button>
+          <Link
+            to={`/course/${course.id}`}
+            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back</span>
+          </Link>
+        </div>
       </div>
+
+      {showCheatSheet && (
+        <div className="bg-white rounded-2xl border border-amber-200 p-4 max-h-80 overflow-y-auto">
+          <MarkdownView content={getLanguageCheatSheet(course.targetLanguage)} />
+        </div>
+      )}
 
       {/* Topic / Scenario selector */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">

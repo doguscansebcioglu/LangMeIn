@@ -337,6 +337,11 @@ describe('NewLessonPage + LessonPage flow', () => {
     expect(screen.getByText(/Using por favor at the end/i)).toBeInTheDocument();
     expect(screen.getByText(/Greet the barista/i)).toBeInTheDocument();
 
+    await user.click(
+      screen.getByRole('button', { name: /show spanish quick cheat sheet/i })
+    );
+    expect(await screen.findByText(/DOCTOR vs\. PLACE/i)).toBeInTheDocument();
+
     await user.click(screen.getByRole('button', { name: /start practice/i }));
 
     // Stage 3: Practice (10 exercises)
