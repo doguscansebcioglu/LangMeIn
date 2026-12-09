@@ -1,5 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
 import type { ZodType } from 'zod';
+import { DEFAULT_GEMINI_MODEL } from '../domain/aiConfig';
 import {
   GeneratedLessonWireSchema,
   LESSON_JSON_SCHEMA,
@@ -23,7 +24,7 @@ import {
   stripCodeFences,
 } from './prompts';
 
-export const GEMINI_MODEL = 'gemini-3.8-flash';
+export const GEMINI_MODEL = DEFAULT_GEMINI_MODEL;
 const DEFAULT_VALIDATION_TIMEOUT_MS = 15_000;
 const DEFAULT_GENERATION_TIMEOUT_MS = 45_000;
 
@@ -125,6 +126,7 @@ export interface MinimalGenAIClient {
 export type GenAIClientFactory = (apiKey: string) => MinimalGenAIClient;
 
 export interface GeminiServiceConfig {
+  model?: string;
   validationTimeoutMs?: number;
   generationTimeoutMs?: number;
 }
@@ -356,6 +358,7 @@ async function withTimeoutAndAbort<T>(
 async function callWithSchemaRetry<T>(
   client: MinimalGenAIClient,
   options: {
+    model: string;
     systemInstruction: string;
     prompt: string;
     jsonSchema: Record<string, unknown>;
@@ -377,7 +380,7 @@ async function callWithSchemaRetry<T>(
         (reqOpts) =>
           client.interactions.create(
             {
-              model: GEMINI_MODEL,
+              model: options.model,
               input: promptInput,
               store: false,
               generation_config: {
@@ -429,6 +432,7 @@ export function createGeminiService(
   clientFactory: GenAIClientFactory = defaultClientFactory,
   config: GeminiServiceConfig = {}
 ): AiService {
+  const model = config.model?.trim() || GEMINI_MODEL;
   const validationTimeoutMs =
     config.validationTimeoutMs ?? DEFAULT_VALIDATION_TIMEOUT_MS;
   const generationTimeoutMs =
@@ -453,7 +457,7 @@ export function createGeminiService(
           (reqOpts) =>
             client.interactions.create(
               {
-                model: GEMINI_MODEL,
+                model,
                 input: 'Reply with OK.',
                 store: false,
                 automatic_continuation: false,
@@ -483,6 +487,7 @@ export function createGeminiService(
       });
 
       const data = await callWithSchemaRetry(clientFactory(apiKey.trim()), {
+        model,
         systemInstruction,
         prompt,
         jsonSchema: PLACEMENT_JSON_SCHEMA,
@@ -506,6 +511,7 @@ export function createGeminiService(
       });
 
       return callWithSchemaRetry(clientFactory(apiKey.trim()), {
+        model,
         systemInstruction,
         prompt,
         jsonSchema: LESSON_JSON_SCHEMA,
@@ -528,6 +534,7 @@ export function createGeminiService(
       });
 
       return callWithSchemaRetry(clientFactory(apiKey.trim()), {
+        model,
         systemInstruction,
         prompt,
         jsonSchema: REVIEW_BATCH_JSON_SCHEMA,

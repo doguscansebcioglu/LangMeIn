@@ -37,7 +37,30 @@ function makeValidLessonJson() {
       explanation: 'Explanation',
     };
   });
-  return JSON.stringify({ items, exercises });
+  return JSON.stringify({
+    dialogue: {
+      title: 'Cafe Chat',
+      setting: 'Cafe',
+      lines: [
+        { speaker: 'A', text: 'term-0', translation: 'trans-0' },
+        { speaker: 'B', text: 'term-1', translation: 'trans-1' },
+        { speaker: 'A', text: 'term-2', translation: 'trans-2' },
+        { speaker: 'B', text: 'term-3', translation: 'trans-3' },
+      ],
+    },
+    teachingNotes: {
+      overview: 'Overview',
+      patterns: [{ title: 'P1', explanation: 'Exp', example: 'Ex' }],
+      culturalTip: 'Tip',
+    },
+    roleplayPrompt: {
+      scenario: 'Ordering coffee',
+      teacherRole: 'Barista',
+      learnerGoal: 'Order drink',
+    },
+    items,
+    exercises,
+  });
 }
 
 function makePlacementJson() {

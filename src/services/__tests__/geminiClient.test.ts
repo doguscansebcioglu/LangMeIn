@@ -41,7 +41,32 @@ function makeValidLessonJson() {
       explanation: 'Explanation',
     };
   });
-  return JSON.stringify({ items, exercises });
+  return JSON.stringify({
+    dialogue: {
+      title: 'Daily Chat',
+      setting: 'At a cafe',
+      lines: [
+        { speaker: 'Tutor', text: 'term-0', translation: 'trans-0', romanization: 'roma-0' },
+        { speaker: 'Alex', text: 'term-1', translation: 'trans-1' },
+        { speaker: 'Tutor', text: 'term-2', translation: 'trans-2' },
+        { speaker: 'Alex', text: 'term-3', translation: 'trans-3' },
+      ],
+    },
+    teachingNotes: {
+      overview: 'Overview in English.',
+      patterns: [
+        { title: 'Pattern 1', explanation: 'Use politely.', example: 'Example 0.' },
+      ],
+      culturalTip: 'Greet before ordering.',
+    },
+    roleplayPrompt: {
+      scenario: 'Cafe order',
+      teacherRole: 'Barista',
+      learnerGoal: 'Order politely',
+    },
+    items,
+    exercises,
+  });
 }
 
 describe('createGeminiService', () => {
@@ -70,6 +95,32 @@ describe('createGeminiService', () => {
       expect(call[0].store).toBe(false);
       expect(call[0].response_format?.mime_type).toBe('application/json');
     }
+  });
+
+  it('uses configurable Gemini free-tier model when provided in config', async () => {
+    const createMock = vi
+      .fn()
+      .mockResolvedValueOnce({ output_text: makeValidLessonJson() });
+
+    const service = createGeminiService(
+      () => ({ interactions: { create: createMock } }),
+      { model: 'gemini-3.5-flash-lite' }
+    );
+
+    await service.generateLesson('test-key', {
+      nativeLanguage: 'en',
+      targetLanguage: 'es',
+      level: 'A2',
+      topic: 'Travel',
+    });
+
+    expect(createMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'gemini-3.5-flash-lite',
+        store: false,
+      }),
+      expect.any(Object)
+    );
   });
 
   it('throws INVALID_RESPONSE when both attempts fail schema validation', async () => {

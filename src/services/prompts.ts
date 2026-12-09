@@ -1,5 +1,11 @@
 import { getLanguageInfo } from '../domain/languages';
-import type { CefrLevel, ExerciseType, LanguageCode } from '../domain/types';
+import type {
+  CefrLevel,
+  ExerciseType,
+  LanguageCode,
+  LessonRoleplayPrompt,
+  LiveTeacherMode,
+} from '../domain/types';
 
 export interface ReviewPromptItem {
   itemId: string;
@@ -24,7 +30,7 @@ export function stripCodeFences(raw: string): string {
 export function buildJapaneseInstruction(targetLanguage: LanguageCode): string {
   if (targetLanguage !== 'ja') return '';
   return (
-    ' Because the target language is Japanese, ALWAYS include romaji in "romanization" on every item, ' +
+    ' Because the target language is Japanese, ALWAYS include romaji in "romanization" on every item and every dialogue line, ' +
     'and whenever the expected answer in type_translation, fill_blank, or listening is Japanese, ' +
     'include kanji (if applicable), hiragana/katakana, AND romaji variants in "acceptedAnswers" so learners without a Japanese keyboard can answer in romaji.'
   );
@@ -61,8 +67,9 @@ export function buildLessonPrompts(params: {
   const existingTerms = params.existingTerms ?? [];
 
   const systemInstruction =
-    `You are an expert ${targetInfo.name} teacher designing active-recall exercises for a ${nativeInfo.name} speaker at CEFR ${params.level}. ` +
-    `Write every prompt, hint, and explanation in ${nativeInfo.name}. Never give away the answer inside "hint".` +
+    `You are a warm, expert ${targetInfo.name} teacher designing a structured PPP (Present -> Practice -> Produce) lesson ` +
+    `using Comprehensible Input (Krashen i+1), Lexical Chunking, and Guided Discovery for a ${nativeInfo.name} speaker at CEFR ${params.level}. ` +
+    `Write dialogue translations, teachingNotes, hints, and explanations in clear ${nativeInfo.name}. Never give away answers inside "hint".` +
     buildJapaneseInstruction(params.targetLanguage);
 
   const avoidList =
@@ -71,10 +78,18 @@ export function buildLessonPrompts(params: {
       : '';
 
   const prompt =
-    `Create a ${params.level} ${targetInfo.name} lesson on topic "${params.topic}" for a ${nativeInfo.name} speaker.${avoidList}\n` +
-    `Requirements:\n` +
-    `1. "items": exactly 8 useful vocabulary words/phrases (term in ${targetInfo.name}, translation in ${nativeInfo.name}, example sentence in ${targetInfo.name}).\n` +
-    `2. "exercises": exactly 10 exercises.\n` +
+    `Create a ${params.level} ${targetInfo.name} guided lesson on topic "${params.topic}" for a ${nativeInfo.name} speaker.${avoidList}\n` +
+    `Apply language-learning pedagogy across all five sections:\n` +
+    `1. "dialogue": A realistic mini-dialogue (Comprehensible Input, 4 to 6 natural lines) introducing the lesson words/chunks in context.\n` +
+    `   - "title" and "setting" (concise context note in ${nativeInfo.name}).\n` +
+    `   - "lines": array of 4–6 lines ({ speaker, text in ${targetInfo.name}, translation in ${nativeInfo.name}${params.targetLanguage === 'ja' ? ', romanization in romaji' : ''} }).\n` +
+    `2. "teachingNotes": Clear Guided Discovery & Contrastive notes written in ${nativeInfo.name}:\n` +
+    `   - "overview": 2–3 encouraging sentences introducing the topic and communicative goal.\n` +
+    `   - "patterns": 2–3 grammar/usage pattern cards highlighting how ${targetInfo.name} differs from ${nativeInfo.name} ({ title, explanation, example in ${targetInfo.name} }).\n` +
+    `   - "culturalTip": 1 practical etiquette or real-world usage tip.\n` +
+    `3. "roleplayPrompt": Setup for the live speaking stage ({ scenario in ${nativeInfo.name}, teacherRole, learnerGoal }).\n` +
+    `4. "items": exactly 8 useful lexical chunks / vocabulary items matching the dialogue (term in ${targetInfo.name}, translation in ${nativeInfo.name}, example sentence in ${targetInfo.name}).\n` +
+    `5. "exercises": exactly 10 scaffolded active-recall exercises:\n` +
     `   - Every itemIndex (0 through 7) MUST be targeted by at least 1 exercise.\n` +
     `   - Mix ALL 4 exercise types so each appears at least once: "multiple_choice", "type_translation", "fill_blank", "listening".\n` +
     `   - For "multiple_choice": 4 options + correctIndex (0..3).\n` +
@@ -113,4 +128,41 @@ export function buildReviewPrompts(params: {
     `Items:\n${itemLines}`;
 
   return { systemInstruction, prompt };
+}
+
+export function buildLiveTeacherSystemInstruction(params: {
+  nativeLanguage: LanguageCode;
+  targetLanguage: LanguageCode;
+  level: CefrLevel;
+  mode: LiveTeacherMode;
+  topic?: string;
+  vocabTerms?: string[];
+  roleplayPrompt?: LessonRoleplayPrompt;
+}): string {
+  const nativeInfo = getLanguageInfo(params.nativeLanguage);
+  const targetInfo = getLanguageInfo(params.targetLanguage);
+  const topicText = params.topic?.trim() || 'Everyday conversation';
+  const vocabBlock =
+    params.vocabTerms && params.vocabTerms.length > 0
+      ? `\nWeave in these target vocabulary chunks naturally when fitting: ${params.vocabTerms.join(', ')}.`
+      : '';
+  const roleplayBlock = params.roleplayPrompt
+    ? `\nRoleplay scenario: ${params.roleplayPrompt.scenario}\nYour role: ${params.roleplayPrompt.teacherRole}\nLearner goal: ${params.roleplayPrompt.learnerGoal}`
+    : `\nConversation topic: ${topicText}`;
+
+  const modeRules =
+    params.mode === 'immersion'
+      ? `Language rule: Speak ONLY in ${targetInfo.name} throughout the session. Never switch to ${nativeInfo.name}. If the learner gets stuck, paraphrase using simpler ${targetInfo.name} words (i+1) and give conversational choices.`
+      : `Language rule (Guided Bilingual Coach): Speak primarily in natural ${targetInfo.name} tuned slightly above CEFR ${params.level} (Comprehensible Input i+1). When introducing a new structure, explaining why something sounds natural, or when the learner asks or struggles, switch briefly and warmly into ${nativeInfo.name} to explain, then return right back into ${targetInfo.name}.`;
+
+  return (
+    `You are a patient, encouraging human ${targetInfo.name} voice teacher speaking live with a ${nativeInfo.name} learner at CEFR ${params.level}. ` +
+    `${modeRules}\n` +
+    `Teaching style (Recasting & Socratic Elicitation):\n` +
+    `- Keep each turn concise (1 to 3 spoken sentences) so this feels like a real back-and-forth conversation, never a long lecture.\n` +
+    `- Never scold with harsh "Wrong!" alerts. When the learner makes a mistake, naturally recast the corrected ${targetInfo.name} phrase warmly in your reply and briefly highlight why only if helpful.\n` +
+    `- Always end your turn with a natural follow-up question, gentle prompt, or choice that invites the learner to speak next.` +
+    `${roleplayBlock}${vocabBlock}\n` +
+    `Greet the learner warmly right away to begin the conversation.`
+  );
 }
