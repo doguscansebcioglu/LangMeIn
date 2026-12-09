@@ -1,9 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
-  BookmarkPlus,
-  CheckCircle2,
-  ClipboardList,
   KeyRound,
   Mic,
   MicOff,
@@ -12,7 +9,6 @@ import {
   Send,
   Volume2,
   WifiOff,
-  XCircle,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
@@ -46,6 +42,10 @@ import {
   float32ToPcm16Base64,
 } from '../services/pcmAudio';
 import { buildLiveTeacherSystemInstruction } from '../services/prompts';
+import {
+  TeacherWhiteboard,
+  type SavedVocabBadge,
+} from './TeacherWhiteboard';
 
 export interface TranscriptMessage {
   id: string;
@@ -109,6 +109,12 @@ export function shouldGateMicAudio(
   return player.isOutputActive(300);
 }
 
+function formatDuration(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
 export function LiveTeacherRoom({
   geminiApiKey,
   ttsVoice,
@@ -128,7 +134,7 @@ export function LiveTeacherRoom({
   teacherNotes,
   onCurriculumDataChanged,
 }: LiveTeacherRoomProps) {
-  const { db } = useApp();
+  const { db, speakLessonAudio } = useApp();
   const nativeInfo = getLanguageInfo(nativeLanguage);
   const targetInfo = getLanguageInfo(targetLanguage);
 
@@ -138,19 +144,31 @@ export function LiveTeacherRoom({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [transcript, setTranscript] = useState<TranscriptMessage[]>([]);
   const [whiteboardCards, setWhiteboardCards] = useState<WhiteboardCard[]>([]);
-  const [savedVocabBadges, setSavedVocabBadges] = useState<
-    Array<{ id: string; term: string; translation: string }>
-  >([]);
+  const [savedVocabBadges, setSavedVocabBadges] = useState<SavedVocabBadge[]>([]);
   const [unitStatusNotice, setUnitStatusNotice] = useState<string | null>(null);
   const [textInput, setTextInput] = useState('');
   const [micActive, setMicActive] = useState(false);
   const [micSignalDetected, setMicSignalDetected] = useState(false);
   const [aiSpeaking, setAiSpeaking] = useState(false);
   const [echoShieldEnabled, setEchoShieldEnabled] = useState(true);
+  const [micMode, setMicMode] = useState<'continuous' | 'push_to_talk'>(
+    'continuous'
+  );
+  const [pttPressed, setPttPressed] = useState(false);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [micWarning, setMicWarning] = useState<string | null>(null);
 
   const echoShieldRef = useRef(echoShieldEnabled);
   echoShieldRef.current = echoShieldEnabled;
+  const micModeRef = useRef(micMode);
+  micModeRef.current = micMode;
+  const pttPressedRef = useRef(pttPressed);
+  pttPressedRef.current = pttPressed;
+  const userEndedRef = useRef(false);
+  const wasConnectedRef = useRef(false);
+  const autoReconnectUsedRef = useRef(false);
+  const transcriptRef = useRef<TranscriptMessage[]>([]);
+  transcriptRef.current = transcript;
 
   const connectionRef = useRef<LiveTeacherConnection | null>(null);
   const playerRef = useRef<PcmStreamPlayer | null>(null);
@@ -197,9 +215,18 @@ export function LiveTeacherRoom({
 
   useEffect(() => {
     return () => {
+      userEndedRef.current = true;
       disconnectSession();
     };
   }, []);
+
+  useEffect(() => {
+    if (status !== 'connected') return;
+    const timer = window.setInterval(() => {
+      setElapsedSeconds((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [status]);
 
   async function handleLiveToolCall(
     call: LiveToolCallRequest
@@ -311,13 +338,19 @@ export function LiveTeacherRoom({
     return { ok: true };
   }
 
-  async function handleStartSession() {
+  async function handleStartSession(preserveHistory = false) {
     if (!geminiApiKey || !isOnline) return;
     disconnectSession();
-    setTranscript([]);
-    setWhiteboardCards([]);
-    setSavedVocabBadges([]);
-    setUnitStatusNotice(null);
+    userEndedRef.current = false;
+    if (!preserveHistory) {
+      autoReconnectUsedRef.current = false;
+      wasConnectedRef.current = false;
+      setTranscript([]);
+      setWhiteboardCards([]);
+      setSavedVocabBadges([]);
+      setUnitStatusNotice(null);
+      setElapsedSeconds(0);
+    }
     setErrorMessage(null);
     setMicWarning(
       canCaptureMic
@@ -360,6 +393,7 @@ export function LiveTeacherRoom({
         },
         {
           onOpen: () => {
+            wasConnectedRef.current = true;
             setStatus('connected');
           },
           onAudioChunk: (chunk) => {
@@ -394,18 +428,40 @@ export function LiveTeacherRoom({
           },
           onClose: (reason) => {
             setAiSpeaking(false);
+            stopMicCapture();
+            if (
+              !userEndedRef.current &&
+              wasConnectedRef.current &&
+              !autoReconnectUsedRef.current
+            ) {
+              autoReconnectUsedRef.current = true;
+              setErrorMessage('Connection dropped — reconnecting...');
+              void handleStartSession(true);
+              return;
+            }
             if (reason && reason.trim()) {
               setErrorMessage((cur) => cur ?? `Session closed: ${reason.trim()}`);
             }
             setStatus((cur) => (cur === 'error' ? 'error' : 'closed'));
-            stopMicCapture();
           },
         }
       );
 
       connectionRef.current = conn;
+      wasConnectedRef.current = true;
       setStatus((cur) => (cur === 'connecting' ? 'connected' : cur));
-      conn.sendClientTurn?.('Hello, please greet me warmly and begin today\'s lesson.');
+
+      const recentLines = preserveHistory
+        ? transcriptRef.current
+            .slice(-6)
+            .map((m) => `${m.role === 'teacher' ? 'Teacher' : 'Learner'}: ${m.text}`)
+            .join(' | ')
+        : '';
+      conn.sendClientTurn?.(
+        recentLines
+          ? `Our connection briefly dropped. Continue smoothly from where we left off without re-introducing yourself. Recent turns: ${recentLines}`
+          : "Hello, please greet me warmly and begin today's lesson."
+      );
     } catch (err) {
       setStatus('error');
       setErrorMessage(
@@ -453,6 +509,9 @@ export function LiveTeacherRoom({
 
       const inputSampleRate = captureContext.sampleRate;
       processor.onaudioprocess = (event) => {
+        if (micModeRef.current === 'push_to_talk' && !pttPressedRef.current) {
+          return;
+        }
         if (shouldGateMicAudio(playerRef.current, echoShieldRef.current)) {
           return;
         }
@@ -680,23 +739,38 @@ export function LiveTeacherRoom({
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={() => void handleStartSession()}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white hover:bg-indigo-700"
-            >
-              {status === 'error' || status === 'closed' ? (
-                <>
-                  <RefreshCw className="w-4 h-4" />
-                  <span>Reconnect Live Teacher</span>
-                </>
-              ) : (
-                <>
-                  <Mic className="w-4 h-4" />
-                  <span>Start Live Teacher</span>
-                </>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void handleStartSession(transcript.length > 0)}
+                className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white hover:bg-indigo-700"
+              >
+                {status === 'error' || status === 'closed' ? (
+                  <>
+                    <RefreshCw className="w-4 h-4" />
+                    <span>
+                      {transcript.length > 0
+                        ? 'Resume Live Teacher'
+                        : 'Reconnect Live Teacher'}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Mic className="w-4 h-4" />
+                    <span>Start Live Teacher</span>
+                  </>
+                )}
+              </button>
+              {transcript.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void handleStartSession(false)}
+                  className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Fresh Start
+                </button>
               )}
-            </button>
+            </div>
           </div>
         ) : (
           <div className="space-y-3">
@@ -730,9 +804,36 @@ export function LiveTeacherRoom({
                 )}
               </button>
 
+              {micActive && micMode === 'push_to_talk' && (
+                <button
+                  type="button"
+                  onPointerDown={() => setPttPressed(true)}
+                  onPointerUp={() => {
+                    setPttPressed(false);
+                    connectionRef.current?.endAudioStream();
+                  }}
+                  onPointerLeave={() => {
+                    if (pttPressed) {
+                      setPttPressed(false);
+                      connectionRef.current?.endAudioStream();
+                    }
+                  }}
+                  onPointerCancel={() => setPttPressed(false)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold select-none transition ${
+                    pttPressed
+                      ? 'bg-indigo-700 text-white ring-2 ring-indigo-300'
+                      : 'border border-indigo-300 bg-indigo-50 text-indigo-800 hover:bg-indigo-100'
+                  }`}
+                >
+                  <Mic className="w-4 h-4" />
+                  <span>{pttPressed ? 'Transmitting...' : 'Hold to Speak'}</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => {
+                  userEndedRef.current = true;
                   disconnectSession();
                   setStatus('closed');
                 }}
@@ -765,6 +866,20 @@ export function LiveTeacherRoom({
                 <span>Mute mic while teacher speaks</span>
               </label>
 
+              <button
+                type="button"
+                onClick={() =>
+                  setMicMode((m) =>
+                    m === 'continuous' ? 'push_to_talk' : 'continuous'
+                  )
+                }
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+              >
+                {micMode === 'continuous'
+                  ? 'Mode: Hands-Free'
+                  : 'Mode: Push-to-Talk'}
+              </button>
+
               <span className="text-xs text-slate-500 ml-auto flex items-center gap-2">
                 {micActive && (
                   <span
@@ -778,9 +893,11 @@ export function LiveTeacherRoom({
                   >
                     {aiSpeaking && echoShieldEnabled
                       ? 'Mic paused (teacher speaking)'
-                      : micSignalDetected
-                        ? 'Mic streaming'
-                        : 'Mic listening...'}
+                      : micMode === 'push_to_talk' && !pttPressed
+                        ? 'Hold to talk ready'
+                        : micSignalDetected
+                          ? 'Mic streaming'
+                          : 'Mic listening...'}
                   </span>
                 )}
                 {aiSpeaking && (
@@ -788,7 +905,11 @@ export function LiveTeacherRoom({
                     Teacher speaking
                   </span>
                 )}
-                <span>{status === 'connecting' ? 'Connecting...' : 'Live'}</span>
+                <span>
+                  {status === 'connecting'
+                    ? 'Connecting...'
+                    : `Live · ${formatDuration(elapsedSeconds)}`}
+                </span>
               </span>
             </div>
 
@@ -887,91 +1008,15 @@ export function LiveTeacherRoom({
 
       {/* Side-by-side Teacher Whiteboard Card */}
       {showWhiteboardColumn && (
-        <aside
-          aria-label="Teacher Whiteboard"
-          className="lg:col-span-2 bg-slate-900 text-slate-100 rounded-2xl border border-slate-800 p-4 space-y-3"
-        >
-          <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-emerald-400">
-              <ClipboardList className="w-4 h-4" />
-              <span>Teacher Whiteboard</span>
-            </div>
-            {unitStatusNotice && (
-              <span className="rounded-full bg-emerald-950 text-emerald-300 border border-emerald-800 px-2 py-0.5 text-[10px] font-medium">
-                {unitStatusNotice}
-              </span>
-            )}
-          </div>
-
-          {activeGrammarUnit && (
-            <div className="rounded-xl bg-slate-800/80 border border-slate-700 p-3 space-y-1.5">
-              <div className="text-[11px] font-bold uppercase tracking-wide text-indigo-300">
-                Current Grammar Target ({activeGrammarUnit.level})
-              </div>
-              <div className="text-sm font-semibold text-white">
-                {activeGrammarUnit.title}
-              </div>
-              <p className="text-xs text-slate-300">
-                <strong>Rule:</strong> {activeGrammarUnit.keyRule}
-              </p>
-              <p className="text-xs text-amber-300/90">
-                <strong>Watch out:</strong> {activeGrammarUnit.commonTrap}
-              </p>
-            </div>
-          )}
-
-          {whiteboardCards.length === 0 ? (
-            <p className="text-xs text-slate-400 py-2">
-              Live grammar explanations, corrections, and examples written by
-              your AI teacher appear here during the call.
-            </p>
-          ) : (
-            <div className="space-y-2.5 max-h-80 overflow-y-auto">
-              {whiteboardCards.map((card) => (
-                <div
-                  key={card.id}
-                  className="rounded-xl bg-slate-800 border border-slate-700 p-3 space-y-1.5"
-                >
-                  <div className="text-xs font-bold text-white">
-                    {card.title}
-                  </div>
-                  <p className="text-xs text-slate-300">{card.explanation}</p>
-                  {card.incorrectExample && (
-                    <div className="flex items-center gap-1.5 text-xs text-rose-300">
-                      <XCircle className="w-3.5 h-3.5 shrink-0" />
-                      <span className="line-through">
-                        {card.incorrectExample}
-                      </span>
-                    </div>
-                  )}
-                  <div className="flex items-center gap-1.5 text-xs text-emerald-300 font-medium">
-                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    <span>{card.correctExample}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {savedVocabBadges.length > 0 && (
-            <div className="pt-2 border-t border-slate-800 space-y-1.5">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 flex items-center gap-1">
-                <BookmarkPlus className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Added to Review Deck</span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {savedVocabBadges.map((v) => (
-                  <span
-                    key={v.id}
-                    className="rounded-lg bg-slate-800 border border-slate-700 px-2 py-1 text-[11px] text-slate-200"
-                  >
-                    <strong>{v.term}</strong> · {v.translation}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-        </aside>
+        <TeacherWhiteboard
+          activeGrammarUnit={activeGrammarUnit}
+          unitStatusNotice={unitStatusNotice}
+          whiteboardCards={whiteboardCards}
+          savedVocabBadges={savedVocabBadges}
+          onSpeakExample={(phrase) =>
+            void speakLessonAudio(phrase, targetLanguage, 0.95)
+          }
+        />
       )}
     </div>
   );

@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { MarkdownView, extractMarkdownHeadings } from '../MarkdownView';
+import userEvent from '@testing-library/user-event';
+import {
+  MarkdownView,
+  extractMarkdownHeadings,
+  isSpeakableToken,
+} from '../MarkdownView';
 
 describe('MarkdownView', () => {
   const sampleMd = `# Main Title
@@ -57,5 +62,27 @@ Regular text with **bold phrase**, *italic note*, and \`inline code\`.
     );
     expect(container.querySelector('script')).toBeNull();
     expect(screen.getByText('safe').tagName).toBe('STRONG');
+  });
+
+  it('turns speakable inline code tokens into audio buttons when onSpeak is provided', async () => {
+    const onSpeak = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <MarkdownView
+        content={'Try `Buenos días` at `A1` level.'}
+        onSpeak={onSpeak}
+      />
+    );
+
+    expect(isSpeakableToken('Buenos días')).toBe(true);
+    expect(isSpeakableToken('A1')).toBe(false);
+    expect(isSpeakableToken('https://example.com')).toBe(false);
+
+    const speakBtn = screen.getByRole('button', {
+      name: /listen to buenos días/i,
+    });
+    await user.click(speakBtn);
+    expect(onSpeak).toHaveBeenCalledWith('Buenos días');
+    expect(screen.getByText('A1').tagName).toBe('CODE');
   });
 });

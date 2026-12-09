@@ -13,6 +13,7 @@ import {
   getInProgressLesson,
   getLessonBundle,
   getProfile,
+  getStudyActivitySummary,
   listCoursesForProfile,
   listGrammarProgressForCourse,
   listItemsForCourse,
@@ -384,5 +385,70 @@ describe('repository', () => {
     await deleteTeacherNote(db, note.id);
     notes = await listTeacherNotesForCourse(db, c.id);
     expect(notes).toHaveLength(0);
+  });
+
+  it('computes study streak days, attempts today, and overall accuracy from attempts', async () => {
+    const db = freshDb();
+    const p = await createProfile(db, { name: 'Mert', nativeLanguage: 'tr' });
+    const c = await createCourse(db, {
+      profileId: p.id,
+      targetLanguage: 'en',
+      level: 'B1',
+      placementDone: true,
+    });
+    const saved = await saveGeneratedLesson(db, {
+      courseId: c.id,
+      topic: 'Travel',
+      level: 'B1',
+      generated: makeGeneratedLesson('trv'),
+    });
+
+    const dayMs = 24 * 60 * 60 * 1000;
+    const now = new Date(2026, 5, 10, 14, 0, 0).getTime();
+
+    await recordAttemptAndUpdateItem(db, {
+      exerciseId: saved.exercises[0].id,
+      itemId: saved.items[0].id,
+      exerciseType: 'multiple_choice',
+      correct: true,
+      hintUsed: false,
+      shouldUpdateMastery: true,
+      nowMs: now - 2 * dayMs,
+    });
+    await recordAttemptAndUpdateItem(db, {
+      exerciseId: saved.exercises[1].id,
+      itemId: saved.items[1].id,
+      exerciseType: 'multiple_choice',
+      correct: false,
+      hintUsed: false,
+      shouldUpdateMastery: true,
+      nowMs: now - dayMs,
+    });
+    await recordAttemptAndUpdateItem(db, {
+      exerciseId: saved.exercises[2].id,
+      itemId: saved.items[2].id,
+      exerciseType: 'multiple_choice',
+      correct: true,
+      hintUsed: false,
+      shouldUpdateMastery: true,
+      nowMs: now,
+    });
+    await recordAttemptAndUpdateItem(db, {
+      exerciseId: saved.exercises[3].id,
+      itemId: saved.items[3].id,
+      exerciseType: 'multiple_choice',
+      correct: true,
+      hintUsed: false,
+      shouldUpdateMastery: true,
+      nowMs: now - 1000,
+    });
+
+    const summary = await getStudyActivitySummary(db, c.id, now);
+    expect(summary).toEqual({
+      totalAttempts: 4,
+      attemptsToday: 2,
+      accuracyPct: 75,
+      streakDays: 3,
+    });
   });
 });

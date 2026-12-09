@@ -10,9 +10,10 @@ import {
   NotebookPen,
   Trash2,
 } from 'lucide-react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { LiveTeacherRoom } from '../components/LiveTeacherRoom';
 import { QuickReferencePanel } from '../components/QuickReferencePanel';
+import { TurnCoachRoom } from '../components/TurnCoachRoom';
 import {
   getGrammarUnitById,
   getGrammarUnitsForCourse,
@@ -28,7 +29,11 @@ import {
   toggleTeacherNoteResolved,
   updateCourseLevel,
 } from '../db/repository';
-import { getGeminiVoiceKey, getProfileTtsVoice } from '../domain/aiConfig';
+import {
+  getActiveApiKey,
+  getGeminiVoiceKey,
+  getProfileTtsVoice,
+} from '../domain/aiConfig';
 import { CEFR_LEVELS, getLanguageInfo } from '../domain/languages';
 import type {
   Course,
@@ -49,18 +54,24 @@ type TrackMode = 'adaptive' | 'free';
 
 export function LiveTeacherPage() {
   const { courseId } = useParams<{ courseId: string }>();
+  const [searchParams] = useSearchParams();
+  const initialUnitId = searchParams.get('unitId');
+  const initialTopic = searchParams.get('topic');
   const { db, activeProfile, isOnline, setStorageError } = useApp();
   const navigate = useNavigate();
 
   const [course, setCourse] = useState<Course | null>(null);
   const [progressList, setProgressList] = useState<GrammarProgress[]>([]);
   const [notes, setNotes] = useState<TeacherNote[]>([]);
-  const [trackMode, setTrackMode] = useState<TrackMode>('adaptive');
+  const [trackMode, setTrackMode] = useState<TrackMode>(
+    initialTopic ? 'free' : 'adaptive'
+  );
   const [selectedUnitOverrideId, setSelectedUnitOverrideId] = useState<
     string | null
-  >(null);
+  >(initialUnitId);
   const [mode, setMode] = useState<LiveTeacherMode>('coach');
-  const [topic, setTopic] = useState('Free conversation');
+  const [topic, setTopic] = useState(initialTopic ?? 'Free conversation');
+  const [coachEngine, setCoachEngine] = useState<'live' | 'turn'>('live');
   const [showCheatSheet, setShowCheatSheet] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -142,6 +153,10 @@ export function LiveTeacherPage() {
 
   const langInfo = getLanguageInfo(course.targetLanguage);
   const geminiVoiceKey = getGeminiVoiceKey(activeProfile);
+  const activeKey = getActiveApiKey(activeProfile);
+  const useTurnCoach = !geminiVoiceKey && Boolean(activeKey)
+    ? true
+    : coachEngine === 'turn';
   const units = getGrammarUnitsForCourse(course.targetLanguage, course.level);
   const summary = summarizeLevelProgress(units, progressList);
   const autoUnit = selectNextCurriculumUnit(units, progressList);
@@ -332,24 +347,71 @@ export function LiveTeacherPage() {
         </div>
       )}
 
-      {/* Live Teacher + Side-by-Side Whiteboard */}
-      <LiveTeacherRoom
-        geminiApiKey={geminiVoiceKey}
-        ttsVoice={getProfileTtsVoice(activeProfile)}
-        isOnline={isOnline}
-        nativeLanguage={activeProfile.nativeLanguage}
-        targetLanguage={course.targetLanguage}
-        level={course.level}
-        mode={mode}
-        onModeChange={setMode}
-        courseId={course.id}
-        topic={trackMode === 'free' ? topic : undefined}
-        activeGrammarUnit={activeUnit}
-        upcomingUnits={upcomingUnits}
-        deferredUnits={deferredUnits}
-        teacherNotes={notes}
-        onCurriculumDataChanged={() => void reloadCurriculumState()}
-      />
+      {/* Coach Engine Toggle when both Live & Turn-by-Turn are possible */}
+      {geminiVoiceKey && (
+        <div className="flex items-center justify-end gap-2 text-xs">
+          <span className="text-slate-500">Mode:</span>
+          <button
+            type="button"
+            onClick={() => setCoachEngine('live')}
+            className={`rounded-lg px-2.5 py-1 font-medium ${
+              coachEngine === 'live'
+                ? 'bg-indigo-600 text-white'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            Live Streaming Voice
+          </button>
+          <button
+            type="button"
+            onClick={() => setCoachEngine('turn')}
+            className={`rounded-lg px-2.5 py-1 font-medium ${
+              coachEngine === 'turn'
+                ? 'bg-indigo-600 text-white'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            Turn-by-Turn Chat + Audio
+          </button>
+        </div>
+      )}
+
+      {/* Teacher + Side-by-Side Whiteboard */}
+      {useTurnCoach ? (
+        <TurnCoachRoom
+          isOnline={isOnline}
+          nativeLanguage={activeProfile.nativeLanguage}
+          targetLanguage={course.targetLanguage}
+          level={course.level}
+          mode={mode}
+          onModeChange={setMode}
+          courseId={course.id}
+          topic={trackMode === 'free' ? topic : undefined}
+          activeGrammarUnit={activeUnit}
+          upcomingUnits={upcomingUnits}
+          deferredUnits={deferredUnits}
+          teacherNotes={notes}
+          onCurriculumDataChanged={() => void reloadCurriculumState()}
+        />
+      ) : (
+        <LiveTeacherRoom
+          geminiApiKey={geminiVoiceKey}
+          ttsVoice={getProfileTtsVoice(activeProfile)}
+          isOnline={isOnline}
+          nativeLanguage={activeProfile.nativeLanguage}
+          targetLanguage={course.targetLanguage}
+          level={course.level}
+          mode={mode}
+          onModeChange={setMode}
+          courseId={course.id}
+          topic={trackMode === 'free' ? topic : undefined}
+          activeGrammarUnit={activeUnit}
+          upcomingUnits={upcomingUnits}
+          deferredUnits={deferredUnits}
+          teacherNotes={notes}
+          onCurriculumDataChanged={() => void reloadCurriculumState()}
+        />
+      )}
 
       {/* Persistent Teacher Notebook */}
       <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3">

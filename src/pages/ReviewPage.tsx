@@ -170,7 +170,7 @@ export function ReviewPage() {
     );
   }
 
-  if (!course) return null;
+  if (!course || !activeProfile) return null;
 
   if (emptyDue) {
     return (
@@ -215,6 +215,7 @@ export function ReviewPage() {
     <ExerciseRunner
       initialSession={initialSession}
       targetLanguage={course.targetLanguage}
+      nativeLanguage={activeProfile.nativeLanguage}
       title={`${getLanguageInfo(course.targetLanguage).name} Review`}
       exitHref={`/course/${course.id}`}
       onRecordAnswer={handleRecordAnswer}

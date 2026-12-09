@@ -607,3 +607,72 @@ export async function recordAttemptAndUpdateItem(
     }
   });
 }
+
+export interface StudyActivitySummary {
+  totalAttempts: number;
+  attemptsToday: number;
+  accuracyPct: number | null;
+  streakDays: number;
+}
+
+function toLocalDayKey(timestampMs: number): string {
+  const d = new Date(timestampMs);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export async function getStudyActivitySummary(
+  db: LangMeInDB,
+  courseId: string,
+  nowMs = Date.now()
+): Promise<StudyActivitySummary> {
+  const items = await listItemsForCourse(db, courseId);
+  if (items.length === 0) {
+    return {
+      totalAttempts: 0,
+      attemptsToday: 0,
+      accuracyPct: null,
+      streakDays: 0,
+    };
+  }
+
+  const itemIds = items.map((i) => i.id);
+  const attempts = await db.attempts.where('itemId').anyOf(itemIds).toArray();
+  if (attempts.length === 0) {
+    return {
+      totalAttempts: 0,
+      attemptsToday: 0,
+      accuracyPct: null,
+      streakDays: 0,
+    };
+  }
+
+  const todayKey = toLocalDayKey(nowMs);
+  const activeDays = new Set<string>();
+  let attemptsToday = 0;
+  let correctCount = 0;
+
+  for (const a of attempts) {
+    if (a.correct) correctCount += 1;
+    const key = toLocalDayKey(a.answeredAt);
+    activeDays.add(key);
+    if (key === todayKey) attemptsToday += 1;
+  }
+
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  let cursorMs = activeDays.has(todayKey) ? nowMs : nowMs - DAY_MS;
+  let streakDays = 0;
+  while (activeDays.has(toLocalDayKey(cursorMs))) {
+    streakDays += 1;
+    cursorMs -= DAY_MS;
+  }
+
+  return {
+    totalAttempts: attempts.length,
+    attemptsToday,
+    accuracyPct: Math.round((correctCount / attempts.length) * 100),
+    streakDays,
+  };
+}

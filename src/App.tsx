@@ -1,18 +1,39 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { useApp } from './context/AppContext';
 import { listCoursesForProfile } from './db/repository';
-import { AddLanguagePage } from './pages/AddLanguagePage';
-import { CourseHomePage } from './pages/CourseHomePage';
-import { LessonPage } from './pages/LessonPage';
-import { LiveTeacherPage } from './pages/LiveTeacherPage';
-import { NewLessonPage } from './pages/NewLessonPage';
-import { OnboardingPage } from './pages/OnboardingPage';
-import { PlacementPage } from './pages/PlacementPage';
-import { ReviewPage } from './pages/ReviewPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { StudyGuidesPage } from './pages/StudyGuidesPage';
+
+const AddLanguagePage = lazy(() =>
+  import('./pages/AddLanguagePage').then((m) => ({ default: m.AddLanguagePage }))
+);
+const CourseHomePage = lazy(() =>
+  import('./pages/CourseHomePage').then((m) => ({ default: m.CourseHomePage }))
+);
+const LessonPage = lazy(() =>
+  import('./pages/LessonPage').then((m) => ({ default: m.LessonPage }))
+);
+const LiveTeacherPage = lazy(() =>
+  import('./pages/LiveTeacherPage').then((m) => ({ default: m.LiveTeacherPage }))
+);
+const NewLessonPage = lazy(() =>
+  import('./pages/NewLessonPage').then((m) => ({ default: m.NewLessonPage }))
+);
+const OnboardingPage = lazy(() =>
+  import('./pages/OnboardingPage').then((m) => ({ default: m.OnboardingPage }))
+);
+const PlacementPage = lazy(() =>
+  import('./pages/PlacementPage').then((m) => ({ default: m.PlacementPage }))
+);
+const ReviewPage = lazy(() =>
+  import('./pages/ReviewPage').then((m) => ({ default: m.ReviewPage }))
+);
+const SettingsPage = lazy(() =>
+  import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+);
+const StudyGuidesPage = lazy(() =>
+  import('./pages/StudyGuidesPage').then((m) => ({ default: m.StudyGuidesPage }))
+);
 
 function HomeRedirect() {
   const { db, activeProfile, loading } = useApp();
@@ -68,7 +89,14 @@ function RequireProfile({ children }: { children: ReactNode }) {
 export function AppRoutes() {
   return (
     <Layout>
-      <Routes>
+      <Suspense
+        fallback={
+          <div className="py-12 text-center text-sm text-slate-500">
+            Loading...
+          </div>
+        }
+      >
+        <Routes>
         <Route path="/" element={<HomeRedirect />} />
         <Route path="/onboarding" element={<OnboardingPage />} />
         <Route
@@ -143,8 +171,9 @@ export function AppRoutes() {
             </RequireProfile>
           }
         />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
     </Layout>
   );
 }

@@ -832,3 +832,90 @@ export const REVIEW_BATCH_JSON_SCHEMA = {
   },
   required: ['exercises'],
 };
+
+export const TutorTurnResponseSchema = z.object({
+  reply: nonEmptyString,
+  whiteboardCard: z
+    .object({
+      title: nonEmptyString,
+      explanation: nonEmptyString,
+      correctExample: nonEmptyString,
+      incorrectExample: z.string().optional(),
+    })
+    .optional(),
+  saveVocab: z
+    .object({
+      term: nonEmptyString,
+      translation: nonEmptyString,
+      example: nonEmptyString,
+    })
+    .optional(),
+  unitStatusUpdate: z
+    .object({
+      unitId: nonEmptyString,
+      status: z.enum(['in_progress', 'mastered', 'deferred']),
+      reason: z.string().optional(),
+    })
+    .optional(),
+  teacherNote: z
+    .object({
+      category: z.enum(['mistake', 'strength', 'preference', 'session_summary']),
+      note: nonEmptyString,
+      unitId: z.string().optional(),
+    })
+    .optional(),
+});
+
+export type TutorTurnResponse = z.infer<typeof TutorTurnResponseSchema>;
+
+export const TUTOR_TURN_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    reply: {
+      type: 'string',
+      description:
+        'Concise 1-3 sentence teacher response calibrated to CEFR level, ending with a prompt or follow-up question.',
+    },
+    whiteboardCard: {
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        explanation: { type: 'string' },
+        correctExample: { type: 'string' },
+        incorrectExample: { type: 'string' },
+      },
+      required: ['title', 'explanation', 'correctExample'],
+    },
+    saveVocab: {
+      type: 'object',
+      properties: {
+        term: { type: 'string' },
+        translation: { type: 'string' },
+        example: { type: 'string' },
+      },
+      required: ['term', 'translation', 'example'],
+    },
+    unitStatusUpdate: {
+      type: 'object',
+      properties: {
+        unitId: { type: 'string' },
+        status: { type: 'string', enum: ['in_progress', 'mastered', 'deferred'] },
+        reason: { type: 'string' },
+      },
+      required: ['unitId', 'status'],
+    },
+    teacherNote: {
+      type: 'object',
+      properties: {
+        category: {
+          type: 'string',
+          enum: ['mistake', 'strength', 'preference', 'session_summary'],
+        },
+        note: { type: 'string' },
+        unitId: { type: 'string' },
+      },
+      required: ['category', 'note'],
+    },
+  },
+  required: ['reply'],
+};

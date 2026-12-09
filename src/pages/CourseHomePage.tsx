@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  BookOpen,
+  AlertCircle,
+  ArrowUpCircle,
   BookOpenCheck,
+  Clock,
+  Flame,
   History,
   KeyRound,
   Mic,
@@ -9,23 +12,28 @@ import {
   Plus,
   RefreshCw,
   Sparkles,
+  Target,
   WifiOff,
 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { VocabularyBank } from '../components/VocabularyBank';
 import { useApp } from '../context/AppContext';
 import {
   getCourse,
   getDueItemsForCourse,
   getInProgressLesson,
   getLessonBundle,
+  getStudyActivitySummary,
   listCoursesForProfile,
   listGrammarProgressForCourse,
   listItemsForCourse,
   listLessonsForCourse,
   listTeacherNotesForCourse,
   updateCourseLevel,
+  type StudyActivitySummary,
 } from '../db/repository';
 import {
+  getGrammarUnitById,
   getGrammarUnitsForCourse,
   selectNextCurriculumUnit,
   summarizeLevelProgress,
@@ -48,7 +56,8 @@ import type {
 
 export function CourseHomePage() {
   const { courseId } = useParams<{ courseId: string }>();
-  const { db, activeProfile, isOnline, setStorageError } = useApp();
+  const { db, activeProfile, isOnline, speakLessonAudio, setStorageError } =
+    useApp();
   const navigate = useNavigate();
 
   const [courses, setCourses] = useState<Course[]>([]);
@@ -63,6 +72,12 @@ export function CourseHomePage() {
   const [teacherNotes, setTeacherNotes] = useState<TeacherNote[]>([]);
   const [items, setItems] = useState<VocabItem[]>([]);
   const [dueCount, setDueCount] = useState(0);
+  const [activity, setActivity] = useState<StudyActivitySummary>({
+    totalAttempts: 0,
+    attemptsToday: 0,
+    accuracyPct: null,
+    streakDays: 0,
+  });
   const [loading, setLoading] = useState(true);
 
   const loadData = useCallback(async () => {
@@ -90,6 +105,7 @@ export function CourseHomePage() {
         dueItems,
         gp,
         tn,
+        activitySummary,
       ] = await Promise.all([
         getInProgressLesson(db, currentCourse.id),
         listLessonsForCourse(db, currentCourse.id),
@@ -97,6 +113,7 @@ export function CourseHomePage() {
         getDueItemsForCourse(db, currentCourse.id, Date.now(), 100),
         listGrammarProgressForCourse(db, currentCourse.id),
         listTeacherNotesForCourse(db, currentCourse.id),
+        getStudyActivitySummary(db, currentCourse.id),
       ]);
 
       let pendingDetail: {
@@ -123,6 +140,7 @@ export function CourseHomePage() {
       setTeacherNotes(tn);
       setItems(courseItems);
       setDueCount(dueItems.length);
+      setActivity(activitySummary);
     } catch (err) {
       setStorageError(
         err instanceof Error ? err.message : 'Could not load course.'
@@ -167,7 +185,6 @@ export function CourseHomePage() {
   const hasApiKey = hasActiveApiKey(activeProfile);
   const hasVoiceKey = hasGeminiVoiceKey(activeProfile);
   const canGenerate = hasApiKey && isOnline;
-  const now = Date.now();
   const levelUnits = getGrammarUnitsForCourse(
     course.targetLanguage,
     course.level
@@ -175,6 +192,18 @@ export function CourseHomePage() {
   const grammarSummary = summarizeLevelProgress(levelUnits, grammarProgress);
   const nextGrammarUnit = selectNextCurriculumUnit(levelUnits, grammarProgress);
   const activeNotesCount = teacherNotes.filter((n) => !n.resolved).length;
+  const unresolvedMistakes = teacherNotes.filter(
+    (n) => n.category === 'mistake' && !n.resolved
+  );
+  const deferredUnits = grammarProgress
+    .filter((p) => p.level === course.level && p.status === 'deferred')
+    .map((p) => ({
+      unitId: p.unitId,
+      title: getGrammarUnitById(p.unitId)?.title ?? p.unitId,
+      reason: p.reason,
+    }));
+  const nextLevel =
+    CEFR_LEVELS[CEFR_LEVELS.indexOf(course.level) + 1] ?? null;
 
   function formatStageLabel(lesson: Lesson): string {
     if (lesson.status === 'completed' || lesson.stage === 'completed') {
@@ -230,6 +259,24 @@ export function CourseHomePage() {
             {items.length} vocabulary items saved ·{' '}
             {dueCount > 0 ? `${dueCount} due for review` : 'None due right now'}
           </p>
+          <div className="flex flex-wrap items-center gap-2 mt-2.5 text-xs">
+            <span className="inline-flex items-center gap-1 rounded-full bg-orange-50 border border-orange-200 px-2.5 py-0.5 font-semibold text-orange-800">
+              <Flame className="w-3.5 h-3.5 text-orange-500" />
+              <span>
+                {activity.streakDays}{' '}
+                {activity.streakDays === 1 ? 'day' : 'days'} streak
+              </span>
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 font-medium text-slate-700">
+              <Target className="w-3.5 h-3.5 text-indigo-600" />
+              <span>{activity.attemptsToday} reps today</span>
+            </span>
+            {activity.accuracyPct !== null && (
+              <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 font-medium text-emerald-800">
+                {activity.accuracyPct}% overall accuracy
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -259,6 +306,100 @@ export function CourseHomePage() {
           )}
         </div>
       </div>
+
+      {/* CEFR Level-Up Readiness Banner */}
+      {grammarSummary.readyForNextLevel && nextLevel && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <div className="text-xs font-bold uppercase tracking-wide text-emerald-700">
+              Level-Up Ready · {grammarSummary.masteredCount}/
+              {grammarSummary.totalCount} {course.level} units mastered
+            </div>
+            <p className="text-sm text-emerald-950 mt-0.5">
+              You have mastered the core grammar milestones for {course.level}.
+              Ready to step up to <strong>{nextLevel}</strong>?
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleLevelChange(nextLevel)}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 shrink-0"
+          >
+            <ArrowUpCircle className="w-4 h-4" />
+            <span>Promote to {nextLevel}</span>
+          </button>
+        </div>
+      )}
+
+      {/* Actionable Deferred Grammar & Mistake Drill Launchers */}
+      {(deferredUnits.length > 0 || unresolvedMistakes.length > 0) && (
+        <div className="grid sm:grid-cols-2 gap-3">
+          {deferredUnits.length > 0 && (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 space-y-2.5">
+              <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-amber-800">
+                <Clock className="w-4 h-4" />
+                <span>Deferred Grammar ({deferredUnits.length})</span>
+              </div>
+              <p className="text-xs text-amber-950">
+                Ready for another try on <strong>{deferredUnits[0].title}</strong>
+                {deferredUnits[0].reason ? ` (${deferredUnits[0].reason})` : ''}?
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {isOnline && (hasVoiceKey || hasApiKey) && (
+                  <Link
+                    to={`/course/${course.id}/live-teacher?unitId=${encodeURIComponent(deferredUnits[0].unitId)}`}
+                    className="rounded-lg bg-amber-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-800"
+                  >
+                    Retry with Teacher
+                  </Link>
+                )}
+                {canGenerate && (
+                  <Link
+                    to={`/course/${course.id}/new-lesson?topic=${encodeURIComponent(deferredUnits[0].title)}`}
+                    className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+                  >
+                    Generate Practice Lesson
+                  </Link>
+                )}
+              </div>
+            </div>
+          )}
+
+          {unresolvedMistakes.length > 0 && (
+            <div className="rounded-2xl border border-rose-200 bg-rose-50/70 p-4 space-y-2.5">
+              <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-rose-800">
+                <AlertCircle className="w-4 h-4" />
+                <span>Recent Mistake Notes ({unresolvedMistakes.length})</span>
+              </div>
+              <p className="text-xs text-rose-950 line-clamp-2">
+                Latest: {unresolvedMistakes[0].content}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {isOnline && (hasVoiceKey || hasApiKey) && (
+                  <Link
+                    to={`/course/${course.id}/live-teacher?topic=${encodeURIComponent(
+                      `Targeted mistake fix: ${unresolvedMistakes[0].content.slice(0, 60)}`
+                    )}`}
+                    className="rounded-lg bg-rose-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-800"
+                  >
+                    Drill with Teacher
+                  </Link>
+                )}
+                {canGenerate && (
+                  <Link
+                    to={`/course/${course.id}/new-lesson?topic=${encodeURIComponent(
+                      `Mistake drill: ${unresolvedMistakes[0].content.slice(0, 50)}`
+                    )}`}
+                    className="rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-900 hover:bg-rose-100"
+                  >
+                    Generate Fix Lesson
+                  </Link>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Unfinished lesson resume banner */}
       {inProgress && (
@@ -384,11 +525,18 @@ export function CourseHomePage() {
             >
               Speak with AI Teacher
             </Link>
-          ) : !hasVoiceKey ? (
+          ) : hasApiKey && isOnline ? (
+            <Link
+              to={`/course/${course.id}/live-teacher`}
+              className="inline-flex items-center justify-center rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-violet-700"
+            >
+              Open Turn-by-Turn Coach
+            </Link>
+          ) : !hasVoiceKey && !hasApiKey ? (
             <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900 flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5">
                 <KeyRound className="w-3.5 h-3.5 shrink-0" />
-                Gemini key required
+                API key required
               </span>
               <Link to="/settings" className="font-semibold underline">
                 Open Settings
@@ -458,64 +606,13 @@ export function CourseHomePage() {
         </section>
       )}
 
-      {/* Vocabulary list */}
-      <section className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-4">
-        <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
-          <BookOpen className="w-5 h-5 text-slate-600" />
-          <span>Vocabulary ({items.length})</span>
-        </h2>
-
-        {items.length === 0 ? (
-          <p className="text-sm text-slate-500">
-            No vocabulary saved yet. Start your first lesson to build your deck.
-          </p>
-        ) : (
-          <div className="divide-y divide-slate-100">
-            {items.map((item) => {
-              const dueLabel =
-                item.dueAt === null
-                  ? 'Not yet practiced'
-                  : item.dueAt <= now
-                    ? 'Due now'
-                    : `Due ${new Date(item.dueAt).toLocaleDateString()}`;
-              return (
-                <div
-                  key={item.id}
-                  className="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
-                >
-                  <div>
-                    <div className="font-semibold text-slate-900">
-                      {item.term}
-                      {item.romanization && (
-                        <span className="text-sm font-normal text-slate-500 ml-2">
-                          ({item.romanization})
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-sm text-slate-600">
-                      {item.translation}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-3 text-xs">
-                    <span className="rounded-full bg-slate-100 px-2.5 py-1 font-medium text-slate-700">
-                      Mastery {item.mastery}/5
-                    </span>
-                    <span
-                      className={
-                        item.dueAt !== null && item.dueAt <= now
-                          ? 'font-semibold text-emerald-700'
-                          : 'text-slate-500'
-                      }
-                    >
-                      {dueLabel}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
+      {/* Searchable Vocabulary Bank with Pronunciation */}
+      <VocabularyBank
+        items={items}
+        onSpeak={(term) =>
+          void speakLessonAudio(term, course.targetLanguage, 0.95)
+        }
+      />
     </div>
   );
 }

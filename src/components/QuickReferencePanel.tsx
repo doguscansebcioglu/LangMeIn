@@ -4,6 +4,7 @@ import {
   getPhoneticsGuide,
   getVerbsAndPatternsGuide,
 } from '../content/curriculumRegistry';
+import { useApp } from '../context/AppContext';
 import type { LanguageCode } from '../domain/types';
 import { MarkdownView } from './MarkdownView';
 
@@ -16,6 +17,7 @@ export function QuickReferencePanel({
   language: LanguageCode;
   className?: string;
 }) {
+  const { speakLessonAudio } = useApp();
   const [tab, setTab] = useState<QuickTab>('cheatsheet');
 
   const content =
@@ -63,7 +65,10 @@ export function QuickReferencePanel({
         </button>
       </div>
 
-      <MarkdownView content={content} />
+      <MarkdownView
+        content={content}
+        onSpeak={(phrase) => void speakLessonAudio(phrase, language, 0.95)}
+      />
     </div>
   );
 }

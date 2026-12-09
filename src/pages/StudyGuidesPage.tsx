@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useMemo, useEffect, useState } from 'react';
 import {
   ArrowLeft,
   AudioLines,
@@ -8,6 +8,9 @@ import {
   GraduationCap,
   Layers,
   Mic,
+  Search,
+  Volume2,
+  X,
 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
@@ -32,11 +35,12 @@ type GuideTab = 'cheatsheet' | 'phonetics' | 'verbs' | 'curriculum' | 'method';
 
 export function StudyGuidesPage() {
   const { courseId } = useParams<{ courseId: string }>();
-  const { db, activeProfile, setStorageError } = useApp();
+  const { db, activeProfile, speakLessonAudio, setStorageError } = useApp();
   const navigate = useNavigate();
 
   const [course, setCourse] = useState<Course | null>(null);
   const [activeTab, setActiveTab] = useState<GuideTab>('cheatsheet');
+  const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -68,6 +72,31 @@ export function StudyGuidesPage() {
     };
   }, [db, courseId, navigate, setStorageError]);
 
+  const activeMarkdown = !course
+    ? ''
+    : activeTab === 'cheatsheet'
+      ? getLanguageCheatSheet(course.targetLanguage)
+      : activeTab === 'phonetics'
+        ? getPhoneticsGuide(course.targetLanguage)
+        : activeTab === 'verbs'
+          ? getVerbsAndPatternsGuide(course.targetLanguage)
+          : activeTab === 'curriculum'
+            ? getCurriculumGuide(course.targetLanguage)
+            : `${PEDAGOGY_PLAYBOOK_MD}\n\n---\n\n${FALSE_FRIENDS_GUIDE_MD}`;
+
+  const filteredMarkdown = useMemo(() => {
+    if (!activeMarkdown) return '';
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return activeMarkdown;
+    const sections = activeMarkdown.split(/\n(?=##\s)/);
+    const matching = sections.filter((section) =>
+      section.toLowerCase().includes(q)
+    );
+    return matching.length > 0
+      ? matching.join('\n\n')
+      : `> No sections matched **"${searchQuery.trim()}"** in this tab.`;
+  }, [activeMarkdown, searchQuery]);
+
   if (loading) {
     return (
       <div className="py-12 text-center text-sm text-slate-500">
@@ -84,18 +113,7 @@ export function StudyGuidesPage() {
     course.level
   );
 
-  const activeMarkdown =
-    activeTab === 'cheatsheet'
-      ? getLanguageCheatSheet(course.targetLanguage)
-      : activeTab === 'phonetics'
-        ? getPhoneticsGuide(course.targetLanguage)
-        : activeTab === 'verbs'
-          ? getVerbsAndPatternsGuide(course.targetLanguage)
-          : activeTab === 'curriculum'
-            ? getCurriculumGuide(course.targetLanguage)
-            : `${PEDAGOGY_PLAYBOOK_MD}\n\n---\n\n${FALSE_FRIENDS_GUIDE_MD}`;
-
-  const headings = extractMarkdownHeadings(activeMarkdown).filter(
+  const headings = extractMarkdownHeadings(filteredMarkdown).filter(
     (h) => h.level === 2
   );
 
@@ -209,6 +227,35 @@ export function StudyGuidesPage() {
         </button>
       </div>
 
+      {/* Search & Pronunciation Tip Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            aria-label="Filter study guide sections"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Filter sections or grammar rules..."
+            className="w-full rounded-xl border border-slate-200 bg-white pl-9 pr-8 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Clear filter"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+        <div className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-50 border border-indigo-100 px-3 py-2 text-xs text-indigo-800 shrink-0">
+          <Volume2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+          <span>Tap highlighted phrases to hear audio</span>
+        </div>
+      </div>
+
       {/* Section Jump Pills */}
       {headings.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
@@ -226,7 +273,12 @@ export function StudyGuidesPage() {
 
       {/* Markdown Body */}
       <article className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-7">
-        <MarkdownView content={activeMarkdown} />
+        <MarkdownView
+          content={filteredMarkdown}
+          onSpeak={(phrase) =>
+            void speakLessonAudio(phrase, course.targetLanguage, 0.95)
+          }
+        />
       </article>
     </div>
   );

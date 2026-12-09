@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Volume2 } from 'lucide-react';
 
 export interface MarkdownHeading {
   level: 2 | 3;
@@ -36,7 +37,23 @@ export function extractMarkdownHeadings(content: string): MarkdownHeading[] {
   return headings;
 }
 
-function renderInline(text: string, keyPrefix: string): ReactNode[] {
+export function isSpeakableToken(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (trimmed.length < 2) return false;
+  if (/^https?:\/\//i.test(trimmed)) return false;
+  if (/^(A1|A2|B1|B2|C1|C2|SVO|SOV|V2|V1|IPA|TTS|CEFR|SRS)$/i.test(trimmed)) {
+    return false;
+  }
+  if (/^\/[^/]+\/$/.test(trimmed)) return false;
+  if (/^[\d\s\-+–—.,:/()[\]?!'"]+$/.test(trimmed)) return false;
+  return /\p{L}/u.test(trimmed);
+}
+
+function renderInline(
+  text: string,
+  keyPrefix: string,
+  onSpeak?: (phrase: string) => void
+): ReactNode[] {
   const nodes: ReactNode[] = [];
   const tokenRegex =
     /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|\[[^\]]+\]\([^)]+\))/g;
@@ -51,24 +68,41 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
     const token = match[0];
     const key = `${keyPrefix}-${idx++}`;
     if (token.startsWith('`') && token.endsWith('`')) {
-      nodes.push(
-        <code
-          key={key}
-          className="rounded bg-slate-100 px-1.5 py-0.5 text-[0.85em] font-mono text-indigo-800"
-        >
-          {token.slice(1, -1)}
-        </code>
-      );
+      const codeText = token.slice(1, -1);
+      if (onSpeak && isSpeakableToken(codeText)) {
+        nodes.push(
+          <button
+            key={key}
+            type="button"
+            onClick={() => onSpeak(codeText)}
+            title={`Listen: ${codeText}`}
+            aria-label={`Listen to ${codeText}`}
+            className="inline-flex items-center gap-1 rounded bg-indigo-50 hover:bg-indigo-100 border border-indigo-100 px-1.5 py-0.5 text-[0.85em] font-mono text-indigo-800 transition cursor-pointer align-baseline"
+          >
+            <span>{codeText}</span>
+            <Volume2 className="w-3 h-3 text-indigo-500 shrink-0" />
+          </button>
+        );
+      } else {
+        nodes.push(
+          <code
+            key={key}
+            className="rounded bg-slate-100 px-1.5 py-0.5 text-[0.85em] font-mono text-indigo-800"
+          >
+            {codeText}
+          </code>
+        );
+      }
     } else if (token.startsWith('**') && token.endsWith('**')) {
       nodes.push(
         <strong key={key} className="font-semibold text-slate-900">
-          {renderInline(token.slice(2, -2), `${key}-b`)}
+          {renderInline(token.slice(2, -2), `${key}-b`, onSpeak)}
         </strong>
       );
     } else if (token.startsWith('*') && token.endsWith('*')) {
       nodes.push(
         <em key={key} className="italic text-slate-800">
-          {renderInline(token.slice(1, -1), `${key}-i`)}
+          {renderInline(token.slice(1, -1), `${key}-i`, onSpeak)}
         </em>
       );
     } else if (token.startsWith('[')) {
@@ -119,9 +153,11 @@ function isTableSeparatorRow(line: string): boolean {
 export function MarkdownView({
   content,
   className = '',
+  onSpeak,
 }: {
   content: string;
   className?: string;
+  onSpeak?: (phrase: string) => void;
 }) {
   const lines = content.replace(/\r\n/g, '\n').split('\n');
   const blocks: ReactNode[] = [];
@@ -176,7 +212,7 @@ export function MarkdownView({
             id={id}
             className="text-xl sm:text-2xl font-bold text-slate-900"
           >
-            {renderInline(headingText, `h1-${i}`)}
+            {renderInline(headingText, `h1-${i}`, onSpeak)}
           </h1>
         );
       } else if (level === 2) {
@@ -186,7 +222,7 @@ export function MarkdownView({
             id={id}
             className="text-lg font-bold text-slate-900 pt-2 border-b border-slate-100 pb-1"
           >
-            {renderInline(headingText, `h2-${i}`)}
+            {renderInline(headingText, `h2-${i}`, onSpeak)}
           </h2>
         );
       } else {
@@ -196,7 +232,7 @@ export function MarkdownView({
             id={id}
             className="text-base font-semibold text-indigo-900 pt-1"
           >
-            {renderInline(headingText, `h3-${i}`)}
+            {renderInline(headingText, `h3-${i}`, onSpeak)}
           </h3>
         );
       }
@@ -230,7 +266,7 @@ export function MarkdownView({
                     key={hIdx}
                     className="px-3 py-2 text-left font-semibold text-slate-700"
                   >
-                    {renderInline(header, `th-${i}-${hIdx}`)}
+                    {renderInline(header, `th-${i}-${hIdx}`, onSpeak)}
                   </th>
                 ))}
               </tr>
@@ -245,7 +281,8 @@ export function MarkdownView({
                     >
                       {renderInline(
                         row[cIdx] ?? '',
-                        `td-${i}-${rIdx}-${cIdx}`
+                        `td-${i}-${rIdx}-${cIdx}`,
+                        onSpeak
                       )}
                     </td>
                   ))}
@@ -271,7 +308,7 @@ export function MarkdownView({
           className="rounded-xl border-l-4 border-indigo-500 bg-indigo-50/60 px-4 py-2.5 text-sm text-indigo-950 space-y-1"
         >
           {quoteLines.map((qLine, qIdx) => (
-            <p key={qIdx}>{renderInline(qLine, `bq-${i}-${qIdx}`)}</p>
+            <p key={qIdx}>{renderInline(qLine, `bq-${i}-${qIdx}`, onSpeak)}</p>
           ))}
         </blockquote>
       );
@@ -291,7 +328,7 @@ export function MarkdownView({
           className="list-disc pl-5 space-y-1.5 text-sm text-slate-700"
         >
           {items.map((item, idx) => (
-            <li key={idx}>{renderInline(item, `ul-${i}-${idx}`)}</li>
+            <li key={idx}>{renderInline(item, `ul-${i}-${idx}`, onSpeak)}</li>
           ))}
         </ul>
       );
@@ -311,7 +348,7 @@ export function MarkdownView({
           className="list-decimal pl-5 space-y-1.5 text-sm text-slate-700"
         >
           {items.map((item, idx) => (
-            <li key={idx}>{renderInline(item, `ol-${i}-${idx}`)}</li>
+            <li key={idx}>{renderInline(item, `ol-${i}-${idx}`, onSpeak)}</li>
           ))}
         </ol>
       );
@@ -341,7 +378,7 @@ export function MarkdownView({
     }
     blocks.push(
       <p key={`p-${i}`} className="text-sm text-slate-700 leading-relaxed">
-        {renderInline(paraLines.join(' '), `p-${i}`)}
+        {renderInline(paraLines.join(' '), `p-${i}`, onSpeak)}
       </p>
     );
   }

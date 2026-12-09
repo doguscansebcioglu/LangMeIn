@@ -7,6 +7,7 @@ import { createDatabase, type LangMeInDB } from '../../db/database';
 import {
   createCourse,
   createProfile,
+  updateProfileAiSettings,
   updateProfileApiKey,
 } from '../../db/repository';
 import type { AiService } from '../../services/geminiClient';
@@ -281,5 +282,73 @@ describe('LiveTeacherPage', () => {
     expect(shouldGateMicAudio(activePlayer, false)).toBe(false);
     expect(shouldGateMicAudio(idlePlayer, true)).toBe(false);
     expect(shouldGateMicAudio(null, true)).toBe(false);
+  });
+
+  it('offers Turn-by-Turn Coach fallback for OpenRouter-only profiles and saves whiteboard + vocab', async () => {
+    const db = freshDb();
+    const p = await createProfile(db, { name: 'Nora', nativeLanguage: 'en' });
+    await updateProfileAiSettings(db, p.id, {
+      aiProvider: 'openrouter',
+      openRouterApiKey: 'or-key-123',
+      ttsEnabled: false,
+    });
+    const c = await createCourse(db, {
+      profileId: p.id,
+      targetLanguage: 'fr',
+      level: 'A1',
+      placementDone: true,
+    });
+
+    const chatSpy = vi.fn().mockResolvedValue({
+      reply: 'Bonjour ! Comment ça va ?',
+      whiteboardCard: {
+        title: 'Greeting in French',
+        explanation: 'Use Bonjour during the day.',
+        correctExample: 'Bonjour ! Comment ça va ?',
+      },
+      saveVocab: {
+        term: 'Bonjour',
+        translation: 'Hello',
+        example: 'Bonjour, madame.',
+      },
+    });
+
+    const aiWithTurn: AiService = {
+      ...noopAiService,
+      chatTutorTurn: chatSpy,
+    };
+
+    const user = userEvent.setup();
+    render(
+      <AppProvider
+        db={db}
+        aiService={aiWithTurn}
+        initialOnline={true}
+        initialActiveProfileId={p.id}
+      >
+        <MemoryRouter initialEntries={[`/course/${c.id}/live-teacher`]}>
+          <Routes>
+            <Route
+              path="/course/:courseId/live-teacher"
+              element={<LiveTeacherPage />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </AppProvider>
+    );
+
+    const startBtn = await screen.findByRole('button', {
+      name: /start turn-by-turn coach/i,
+    });
+    await user.click(startBtn);
+
+    expect(chatSpy).toHaveBeenCalledTimes(1);
+    expect(
+      (await screen.findAllByText('Bonjour ! Comment ça va ?')).length
+    ).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Greeting in French')).toBeInTheDocument();
+
+    const items = await db.items.toArray();
+    expect(items.some((i) => i.term === 'Bonjour')).toBe(true);
   });
 });

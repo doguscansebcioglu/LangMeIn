@@ -7,20 +7,27 @@ import {
   PLACEMENT_JSON_SCHEMA,
   PlacementTestSchema,
   REVIEW_BATCH_JSON_SCHEMA,
+  TUTOR_TURN_JSON_SCHEMA,
+  TutorTurnResponseSchema,
   createReviewBatchWireSchema,
+  type TutorTurnResponse,
 } from '../domain/schemas';
 import type {
   CefrLevel,
   ExercisePayload,
   ExerciseType,
   GeneratedLesson,
+  GrammarUnit,
   LanguageCode,
+  LiveTeacherMode,
   PlacementQuestion,
+  TeacherNote,
 } from '../domain/types';
 import {
   buildLessonPrompts,
   buildPlacementPrompts,
   buildReviewPrompts,
+  buildTurnCoachPrompts,
   stripCodeFences,
 } from './prompts';
 
@@ -59,6 +66,20 @@ export interface ReviewGenerationItem {
   lastExerciseType?: ExerciseType;
 }
 
+export interface TutorTurnParams {
+  nativeLanguage: LanguageCode;
+  targetLanguage: LanguageCode;
+  level: CefrLevel;
+  mode: LiveTeacherMode;
+  topic?: string;
+  activeGrammarUnit?: GrammarUnit | null;
+  upcomingUnits?: readonly GrammarUnit[];
+  deferredUnits?: ReadonlyArray<{ unitId: string; title: string; reason?: string }>;
+  teacherNotes?: readonly TeacherNote[];
+  history: ReadonlyArray<{ role: 'teacher' | 'learner'; text: string }>;
+  userMessage: string;
+}
+
 export interface AiService {
   validateApiKey(
     apiKey: string,
@@ -89,6 +110,7 @@ export interface AiService {
   ): Promise<
     Array<{ itemId: string; type: ExerciseType; payload: ExercisePayload }>
   >;
+  chatTutorTurn?(apiKey: string, params: TutorTurnParams): Promise<TutorTurnResponse>;
 }
 
 export interface MinimalInteractionParams {
@@ -539,6 +561,18 @@ export function createGeminiService(
         prompt,
         jsonSchema: REVIEW_BATCH_JSON_SCHEMA,
         zodSchema: createReviewBatchWireSchema(items.map((i) => i.itemId)),
+        timeoutMs: generationTimeoutMs,
+      });
+    },
+
+    async chatTutorTurn(apiKey, params) {
+      const { systemInstruction, prompt } = buildTurnCoachPrompts(params);
+      return callWithSchemaRetry(clientFactory(apiKey.trim()), {
+        model,
+        systemInstruction,
+        prompt,
+        jsonSchema: TUTOR_TURN_JSON_SCHEMA,
+        zodSchema: TutorTurnResponseSchema,
         timeoutMs: generationTimeoutMs,
       });
     },

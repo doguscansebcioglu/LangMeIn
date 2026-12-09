@@ -6,6 +6,8 @@ import {
   PLACEMENT_JSON_SCHEMA,
   PlacementTestSchema,
   REVIEW_BATCH_JSON_SCHEMA,
+  TUTOR_TURN_JSON_SCHEMA,
+  TutorTurnResponseSchema,
   createReviewBatchWireSchema,
 } from '../domain/schemas';
 import { AiClientError, classifyAiError, type AiService } from './geminiClient';
@@ -13,6 +15,7 @@ import {
   buildLessonPrompts,
   buildPlacementPrompts,
   buildReviewPrompts,
+  buildTurnCoachPrompts,
   stripCodeFences,
 } from './prompts';
 
@@ -426,6 +429,20 @@ export function createOpenRouterService(
         schemaName: 'review_batch',
         jsonSchema: REVIEW_BATCH_JSON_SCHEMA,
         zodSchema: createReviewBatchWireSchema(items.map((i) => i.itemId)),
+        timeoutMs: generationTimeoutMs,
+      });
+    },
+
+    async chatTutorTurn(apiKey, params) {
+      const { systemInstruction, prompt } = buildTurnCoachPrompts(params);
+      return callOpenRouterWithSchemaRetry(fetchImpl, {
+        apiKey: apiKey.trim(),
+        model,
+        systemInstruction,
+        prompt,
+        schemaName: 'tutor_turn',
+        jsonSchema: TUTOR_TURN_JSON_SCHEMA,
+        zodSchema: TutorTurnResponseSchema,
         timeoutMs: generationTimeoutMs,
       });
     },

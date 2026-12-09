@@ -14,6 +14,32 @@ export default defineConfig({
   preview: {
     allowedHosts: ['.ts.net', 'desktop-1jlnm1c'],
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor-genai',
+              test: /@google\/genai/,
+            },
+            {
+              name: 'vendor-dexie',
+              test: /dexie/,
+            },
+            {
+              name: 'vendor-react',
+              test: /node_modules[\\/](react|react-dom|react-router|react-router-dom|lucide-react)/,
+            },
+            {
+              name: 'curriculum-guides',
+              test: /src[\\/]content[\\/]/,
+            },
+          ],
+        },
+      },
+    },
+  },
   plugins: [
     ...(enableHttps
       ? [

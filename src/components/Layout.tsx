@@ -1,5 +1,21 @@
-import { AlertTriangle, Languages, Settings, WifiOff, X } from 'lucide-react';
-import { Link, Outlet, useNavigate } from 'react-router-dom';
+import {
+  AlertTriangle,
+  BookOpenCheck,
+  Home,
+  Languages,
+  Mic,
+  RefreshCw,
+  Settings,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import {
+  Link,
+  Outlet,
+  useLocation,
+  useMatch,
+  useNavigate,
+} from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { useApp } from '../context/AppContext';
 import { InstallAppButton } from './InstallAppButton';
@@ -14,6 +30,10 @@ export function Layout({ children }: { children?: ReactNode }) {
     clearStorageError,
   } = useApp();
   const navigate = useNavigate();
+  const location = useLocation();
+  const courseMatch = useMatch('/course/:courseId/*');
+  const activeCourseId = courseMatch?.params.courseId;
+  const showBottomNav = Boolean(activeProfile && activeCourseId);
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
@@ -91,9 +111,73 @@ export function Layout({ children }: { children?: ReactNode }) {
         </div>
       )}
 
-      <main className="flex-1 max-w-3xl w-full mx-auto px-4 py-6">
+      <main
+        className={`flex-1 max-w-3xl w-full mx-auto px-4 py-6 ${
+          showBottomNav ? 'pb-24 md:pb-6' : ''
+        }`.trim()}
+      >
         {children ?? <Outlet />}
       </main>
+
+      {showBottomNav && activeCourseId && (
+        <nav
+          aria-label="Mobile navigation"
+          className="md:hidden fixed bottom-0 inset-x-0 z-20 border-t border-slate-200 bg-white/95 backdrop-blur"
+        >
+          <div className="grid grid-cols-5 h-16 max-w-lg mx-auto">
+            {(
+              [
+                {
+                  to: `/course/${activeCourseId}`,
+                  label: 'Home',
+                  icon: Home,
+                  exact: true,
+                },
+                {
+                  to: `/course/${activeCourseId}/review`,
+                  label: 'Review',
+                  icon: RefreshCw,
+                },
+                {
+                  to: `/course/${activeCourseId}/live-teacher`,
+                  label: 'Speak',
+                  icon: Mic,
+                },
+                {
+                  to: `/course/${activeCourseId}/guides`,
+                  label: 'Guides',
+                  icon: BookOpenCheck,
+                },
+                {
+                  to: '/settings',
+                  label: 'Settings',
+                  icon: Settings,
+                },
+              ] as const
+            ).map((item) => {
+              const Icon = item.icon;
+              const isActive =
+                'exact' in item && item.exact
+                  ? location.pathname === item.to
+                  : location.pathname.startsWith(item.to);
+              return (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition ${
+                    isActive
+                      ? 'text-indigo-600'
+                      : 'text-slate-500 hover:text-slate-900'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+          </div>
+        </nav>
+      )}
     </div>
   );
 }

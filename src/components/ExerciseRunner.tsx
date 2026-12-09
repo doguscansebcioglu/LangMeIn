@@ -1,8 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
   HelpCircle,
+  Mic,
+  MicOff,
   RotateCcw,
   Volume2,
   X,
@@ -20,9 +22,12 @@ import {
 import type { LanguageCode } from '../domain/types';
 import {
   hasVoiceForLanguage,
+  isSpeechRecognitionSupported,
   resolveExerciseForDisplay,
   speakText,
+  startSpeechRecognition,
   waitForVoices,
+  type SpeechRecognitionHandle,
 } from '../services/speech';
 
 export interface ExerciseAnswerOutcome {
@@ -36,6 +41,7 @@ export interface ExerciseAnswerOutcome {
 export interface ExerciseRunnerProps {
   initialSession: SessionState;
   targetLanguage: LanguageCode;
+  nativeLanguage?: LanguageCode;
   title: string;
   exitHref: string;
   onRecordAnswer: (
@@ -66,6 +72,7 @@ interface SubmittedFeedback {
 export function ExerciseRunner({
   initialSession,
   targetLanguage,
+  nativeLanguage,
   title,
   exitHref,
   onRecordAnswer,
@@ -92,6 +99,16 @@ export function ExerciseRunner({
   const [hintVisible, setHintVisible] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<SubmittedFeedback | null>(null);
+  const [dictating, setDictating] = useState(false);
+  const [dictationError, setDictationError] = useState<string | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionHandle | null>(null);
+  const sttSupported = isSpeechRecognitionSupported();
+
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.stop();
+    };
+  }, []);
 
   useEffect(() => {
     if (voiceAvailableOverride !== undefined) {
@@ -188,6 +205,9 @@ export function ExerciseRunner({
   }
 
   async function handleContinue() {
+    recognitionRef.current?.stop();
+    setDictating(false);
+    setDictationError(null);
     const next = advanceSession(session);
     setSelectedIndex(null);
     setTextInput('');
@@ -199,6 +219,27 @@ export function ExerciseRunner({
     } else {
       setSession(next);
     }
+  }
+
+  function handleToggleDictation(langCode: LanguageCode) {
+    if (dictating) {
+      recognitionRef.current?.stop();
+      setDictating(false);
+      return;
+    }
+    setDictationError(null);
+    setDictating(true);
+    recognitionRef.current = startSpeechRecognition(langCode, {
+      onResult: (transcript) => {
+        setTextInput(transcript);
+      },
+      onError: (msg) => {
+        setDictationError(msg);
+      },
+      onEnd: () => {
+        setDictating(false);
+      },
+    });
   }
 
   const typeLabel =
@@ -305,16 +346,50 @@ export function ExerciseRunner({
               <p className="text-lg font-semibold text-slate-900">
                 {payload.prompt}
               </p>
-              <input
-                type="text"
-                aria-label="Your answer"
-                value={textInput}
-                onChange={(e) => setTextInput(e.target.value)}
-                disabled={feedback !== null}
-                placeholder="Type your answer..."
-                autoComplete="off"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-3 text-base focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-50"
-              />
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  aria-label="Your answer"
+                  value={textInput}
+                  onChange={(e) => setTextInput(e.target.value)}
+                  disabled={feedback !== null}
+                  placeholder="Type your answer..."
+                  autoComplete="off"
+                  className="flex-1 rounded-xl border border-slate-300 px-3.5 py-3 text-base focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-50"
+                />
+                {sttSupported &&
+                  feedback === null &&
+                  (payload.direction === 'native_to_target' || nativeLanguage) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleToggleDictation(
+                          payload.direction === 'native_to_target'
+                            ? targetLanguage
+                            : (nativeLanguage ?? targetLanguage)
+                        )
+                      }
+                      aria-label={dictating ? 'Stop voice input' : 'Speak answer'}
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold shrink-0 transition ${
+                        dictating
+                          ? 'border-rose-400 bg-rose-50 text-rose-700'
+                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      {dictating ? (
+                        <>
+                          <MicOff className="w-4 h-4" />
+                          <span>Stop</span>
+                        </>
+                      ) : (
+                        <>
+                          <Mic className="w-4 h-4" />
+                          <span>Speak</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+              </div>
             </>
           )}
 
@@ -335,16 +410,42 @@ export function ExerciseRunner({
                   </span>
                 ))}
               </div>
-              <input
-                type="text"
-                aria-label="Your answer"
-                value={textInput}
-                onChange={(e) => setTextInput(e.target.value)}
-                disabled={feedback !== null}
-                placeholder="Type the missing word..."
-                autoComplete="off"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-3 text-base focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-50"
-              />
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  aria-label="Your answer"
+                  value={textInput}
+                  onChange={(e) => setTextInput(e.target.value)}
+                  disabled={feedback !== null}
+                  placeholder="Type the missing word..."
+                  autoComplete="off"
+                  className="flex-1 rounded-xl border border-slate-300 px-3.5 py-3 text-base focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-50"
+                />
+                {sttSupported && feedback === null && (
+                  <button
+                    type="button"
+                    onClick={() => handleToggleDictation(targetLanguage)}
+                    aria-label={dictating ? 'Stop voice input' : 'Speak answer'}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold shrink-0 transition ${
+                      dictating
+                        ? 'border-rose-400 bg-rose-50 text-rose-700'
+                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    {dictating ? (
+                      <>
+                        <MicOff className="w-4 h-4" />
+                        <span>Stop</span>
+                      </>
+                    ) : (
+                      <>
+                        <Mic className="w-4 h-4" />
+                        <span>Speak</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
             </>
           )}
 
@@ -370,17 +471,47 @@ export function ExerciseRunner({
                   <span>Slow (0.7x)</span>
                 </button>
               </div>
-              <input
-                type="text"
-                aria-label="Your answer"
-                value={textInput}
-                onChange={(e) => setTextInput(e.target.value)}
-                disabled={feedback !== null}
-                placeholder="Type what you heard..."
-                autoComplete="off"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-3 text-base focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-50"
-              />
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  aria-label="Your answer"
+                  value={textInput}
+                  onChange={(e) => setTextInput(e.target.value)}
+                  disabled={feedback !== null}
+                  placeholder="Type what you heard..."
+                  autoComplete="off"
+                  className="flex-1 rounded-xl border border-slate-300 px-3.5 py-3 text-base focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-50"
+                />
+                {sttSupported && feedback === null && (
+                  <button
+                    type="button"
+                    onClick={() => handleToggleDictation(targetLanguage)}
+                    aria-label={dictating ? 'Stop voice input' : 'Speak answer'}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold shrink-0 transition ${
+                      dictating
+                        ? 'border-rose-400 bg-rose-50 text-rose-700'
+                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    {dictating ? (
+                      <>
+                        <MicOff className="w-4 h-4" />
+                        <span>Stop</span>
+                      </>
+                    ) : (
+                      <>
+                        <Mic className="w-4 h-4" />
+                        <span>Speak</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
             </>
+          )}
+
+          {dictationError && feedback === null && (
+            <div className="text-xs text-rose-600">{dictationError}</div>
           )}
 
           {hintVisible && feedback === null && (
@@ -440,14 +571,31 @@ export function ExerciseRunner({
               </span>
             </div>
 
-            <div className="text-sm">
-              <span className="font-medium">Answer:</span>{' '}
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="font-medium">Answer:</span>
               <span className="font-semibold">{feedback.canonicalAnswer}</span>
               {feedback.romanization && targetLanguage === 'ja' && (
-                <span className="text-slate-600 ml-1.5">
+                <span className="text-slate-600">
                   ({feedback.romanization})
                 </span>
               )}
+              <button
+                type="button"
+                onClick={() =>
+                  playAudio(
+                    payload.type === 'type_translation' &&
+                      payload.direction === 'target_to_native'
+                      ? currentStep.item.term
+                      : feedback.canonicalAnswer,
+                    defaultAudioRate
+                  )
+                }
+                aria-label="Hear pronunciation"
+                className="inline-flex items-center gap-1 rounded-lg bg-white/80 border border-slate-200 px-2 py-0.5 text-xs font-medium text-slate-700 hover:bg-white"
+              >
+                <Volume2 className="w-3.5 h-3.5 text-indigo-600" />
+                <span>Hear</span>
+              </button>
             </div>
 
             <p className="text-sm opacity-90">{feedback.explanation}</p>

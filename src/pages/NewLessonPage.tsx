@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, KeyRound, Sparkles, WifiOff } from 'lucide-react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import {
   getCourse,
@@ -19,12 +19,14 @@ import { AiClientError } from '../services/geminiClient';
 
 export function NewLessonPage() {
   const { courseId } = useParams<{ courseId: string }>();
+  const [searchParams] = useSearchParams();
+  const initialTopic = searchParams.get('topic') ?? '';
   const { db, aiService, activeProfile, isOnline, setStorageError } = useApp();
   const navigate = useNavigate();
 
   const [course, setCourse] = useState<Course | null>(null);
   const [existingTerms, setExistingTerms] = useState<string[]>([]);
-  const [topic, setTopic] = useState('');
+  const [topic, setTopic] = useState(initialTopic);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<{

@@ -246,3 +246,49 @@ export function buildLiveTeacherSystemInstruction(params: {
     `Greet the learner warmly right away, reference any relevant note from previous sessions if present, and begin today's lesson.`
   );
 }
+
+export function buildTurnCoachPrompts(params: {
+  nativeLanguage: LanguageCode;
+  targetLanguage: LanguageCode;
+  level: CefrLevel;
+  mode: LiveTeacherMode;
+  topic?: string;
+  activeGrammarUnit?: GrammarUnit | null;
+  upcomingUnits?: readonly GrammarUnit[];
+  deferredUnits?: ReadonlyArray<{ unitId: string; title: string; reason?: string }>;
+  teacherNotes?: readonly TeacherNote[];
+  history: ReadonlyArray<{ role: 'teacher' | 'learner'; text: string }>;
+  userMessage: string;
+}): { systemInstruction: string; prompt: string } {
+  const baseInstruction = buildLiveTeacherSystemInstruction({
+    nativeLanguage: params.nativeLanguage,
+    targetLanguage: params.targetLanguage,
+    level: params.level,
+    mode: params.mode,
+    topic: params.topic,
+    activeGrammarUnit: params.activeGrammarUnit,
+    upcomingUnits: params.upcomingUnits,
+    deferredUnits: params.deferredUnits,
+    teacherNotes: params.teacherNotes,
+  });
+
+  const recentHistory = params.history
+    .slice(-10)
+    .map((m) => `${m.role === 'teacher' ? 'Teacher' : 'Learner'}: ${m.text}`)
+    .join('\n');
+
+  const systemInstruction =
+    `${baseInstruction}\n\n` +
+    `IMPORTANT OUTPUT FORMAT: Respond with strict JSON matching the schema.\n` +
+    `- Put your conversational turn (1-3 spoken sentences) in "reply".\n` +
+    `- Optionally include "whiteboardCard" when introducing a rule or correcting an error.\n` +
+    `- Optionally include "saveVocab" when teaching a useful new word or chunk.\n` +
+    `- Optionally include "unitStatusUpdate" ("mastered" ONLY after 2-3 accurate unassisted uses; "deferred" ONLY after 3+ struggles).\n` +
+    `- Optionally include "teacherNote" for recurring mistakes, strengths, or preferences.`;
+
+  const prompt = recentHistory
+    ? `Conversation so far:\n${recentHistory}\n\nLearner says now: ${params.userMessage}`
+    : `Learner starts or says: ${params.userMessage}`;
+
+  return { systemInstruction, prompt };
+}
