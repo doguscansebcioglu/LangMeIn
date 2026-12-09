@@ -20,6 +20,7 @@ import {
   getProfileAiProvider,
   getProviderDisplayName,
 } from '../domain/aiConfig';
+import { getCefrSpeechProfile } from '../content/curriculumRegistry';
 import { getLanguageInfo } from '../domain/languages';
 import type {
   CefrLevel,
@@ -34,6 +35,8 @@ import {
   startSpeechRecognition,
   type SpeechRecognitionHandle,
 } from '../services/speech';
+import { buildLiveTeacherOpeningTurn } from '../services/prompts';
+
 import {
   TeacherWhiteboard,
   type SavedVocabBadge,
@@ -79,6 +82,7 @@ export function TurnCoachRoom({
   const { db, aiService, activeProfile, speakLessonAudio } = useApp();
   const nativeInfo = getLanguageInfo(nativeLanguage);
   const targetInfo = getLanguageInfo(targetLanguage);
+  const speechProfile = getCefrSpeechProfile(level);
   const apiKey = activeProfile ? getActiveApiKey(activeProfile) : null;
   const providerName = activeProfile
     ? getProviderDisplayName(getProfileAiProvider(activeProfile))
@@ -330,7 +334,9 @@ export function TurnCoachRoom({
               Guided Bilingual Coach
             </div>
             <div className="text-slate-600 mt-0.5">
-              Explains tricky rules in {nativeInfo.name} when helpful.
+              {speechProfile.nativeLanguageSharePct}% {nativeInfo.name} /{' '}
+              {speechProfile.targetLanguageSharePct}% {targetInfo.name} for{' '}
+              {level}.
             </div>
           </button>
           <button
@@ -367,7 +373,12 @@ export function TurnCoachRoom({
             disabled={sending}
             onClick={() =>
               void submitTurn(
-                'Hello! Please greet me warmly and start today\'s lesson.',
+                buildLiveTeacherOpeningTurn({
+                  mode,
+                  level,
+                  nativeLanguage,
+                  targetLanguage,
+                }),
                 false
               )
             }

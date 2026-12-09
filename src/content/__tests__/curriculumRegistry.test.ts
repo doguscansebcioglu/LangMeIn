@@ -55,6 +55,9 @@ describe('curriculumRegistry', () => {
 
     expect(a1.defaultAudioRate).toBeLessThan(a2.defaultAudioRate);
     expect(a2.defaultAudioRate).toBeLessThan(b2.defaultAudioRate);
+    expect(a1.nativeLanguageSharePct).toBeGreaterThan(a1.targetLanguageSharePct);
+    expect(a1.nativeLanguageSharePct).toBeGreaterThan(a2.nativeLanguageSharePct);
+    expect(b2.targetLanguageSharePct).toBeGreaterThan(a2.targetLanguageSharePct);
     expect(a1.sentenceLengthLimit).toContain('5-8 words');
     expect(a1.forbiddenForms.toLowerCase()).toContain('phrasal');
     expect(c1.pacingInstruction.toLowerCase()).toContain('native');

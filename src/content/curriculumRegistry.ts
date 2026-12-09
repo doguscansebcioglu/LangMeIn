@@ -81,6 +81,8 @@ export interface CurriculumFocus {
 
 export interface CefrSpeechProfile {
   level: CefrLevel;
+  nativeLanguageSharePct: number;
+  targetLanguageSharePct: number;
   sentenceLengthLimit: string;
   pacingInstruction: string;
   vocabularyScope: string;
@@ -92,6 +94,8 @@ export interface CefrSpeechProfile {
 const CEFR_SPEECH_PROFILES: Record<CefrLevel, CefrSpeechProfile> = {
   A1: {
     level: 'A1',
+    nativeLanguageSharePct: 75,
+    targetLanguageSharePct: 25,
     sentenceLengthLimit: '5-8 words max per sentence (1 simple clause only).',
     pacingInstruction:
       'Speak slowly and clearly (~0.8x calm pace), enunciating words carefully with brief 0.5s pauses between sentences.',
@@ -100,11 +104,13 @@ const CEFR_SPEECH_PROFILES: Record<CefrLevel, CefrSpeechProfile> = {
     forbiddenForms:
       'Strictly avoid phrasal verbs, idioms, slang, passive voice, or nested subordinate clauses.',
     nativeSupportRatio:
-      'In Coach mode, explain rules clearly using ~30-40% native language, then return right back into simple target phrases.',
+      'Use ~75% native language for instructions, greetings, explanations, encouragement, and translations, and ~25% simple target-language starter phrases (1-2 words or 3-6 word models at a time, always translated).',
     defaultAudioRate: 0.85,
   },
   A2: {
     level: 'A2',
+    nativeLanguageSharePct: 55,
+    targetLanguageSharePct: 45,
     sentenceLengthLimit:
       '7-12 words per sentence (1-2 simple clauses linked by and/but/because/so).',
     pacingInstruction:
@@ -114,11 +120,13 @@ const CEFR_SPEECH_PROFILES: Record<CefrLevel, CefrSpeechProfile> = {
     forbiddenForms:
       'Avoid obscure slang, layered relative clauses, and multi-word phrasal idioms unless explicitly taught.',
     nativeSupportRatio:
-      'In Coach mode, switch to native language briefly (~15-25%) for rule explanations or when the learner hesitates.',
+      'Use a balanced ~55% native language / ~45% target language bridge: keep rule explanations, feedback, and prompts in the native language while speaking short, familiar 1-sentence target-language questions and models.',
     defaultAudioRate: 0.95,
   },
   B1: {
     level: 'B1',
+    nativeLanguageSharePct: 25,
+    targetLanguageSharePct: 75,
     sentenceLengthLimit:
       '10-16 words per sentence with clear everyday connectors and first/second conditionals.',
     pacingInstruction:
@@ -128,11 +136,13 @@ const CEFR_SPEECH_PROFILES: Record<CefrLevel, CefrSpeechProfile> = {
     forbiddenForms:
       'Avoid dense academic jargon, literary archaisms, or rapid slang contractions.',
     nativeSupportRatio:
-      'Keep ~90% in the target language; use native language only for subtle grammar traps or when asked.',
+      'Use ~75% target language and ~25% native language: lead conversation and follow-ups in simple target language, switching briefly to the native language for grammar rules or mistake explanations.',
     defaultAudioRate: 1.0,
   },
   B2: {
     level: 'B2',
+    nativeLanguageSharePct: 10,
+    targetLanguageSharePct: 90,
     sentenceLengthLimit:
       'Natural varied sentence lengths with smooth narrative transitions and hypotheticals.',
     pacingInstruction:
@@ -142,11 +152,13 @@ const CEFR_SPEECH_PROFILES: Record<CefrLevel, CefrSpeechProfile> = {
     forbiddenForms:
       'Explain rare domain-specific jargon briefly in context.',
     nativeSupportRatio:
-      'Stay ~95%+ in target language; switch to native language only on explicit request.',
+      'Stay ~90% in target language (~10% native language only for subtle idioms, false friends, or on explicit request).',
     defaultAudioRate: 1.0,
   },
   C1: {
     level: 'C1',
+    nativeLanguageSharePct: 5,
+    targetLanguageSharePct: 95,
     sentenceLengthLimit:
       'Flexible complex syntax including cleft emphasis, inversion, and nuanced concessions.',
     pacingInstruction:
@@ -156,11 +168,13 @@ const CEFR_SPEECH_PROFILES: Record<CefrLevel, CefrSpeechProfile> = {
     forbiddenForms:
       'None — embrace authentic phrasing and only paraphrase rare technical terms if asked.',
     nativeSupportRatio:
-      'Stay virtually 100% in the target language unless asked to contrast subtle translation nuance.',
+      'Stay ~95-100% in target language unless asked to contrast subtle translation nuance.',
     defaultAudioRate: 1.0,
   },
   C2: {
     level: 'C2',
+    nativeLanguageSharePct: 0,
+    targetLanguageSharePct: 100,
     sentenceLengthLimit:
       'Native-level rhetorical compression, stylistic variation, and effortless discourse.',
     pacingInstruction:

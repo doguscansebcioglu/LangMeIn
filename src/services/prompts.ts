@@ -220,10 +220,24 @@ export function buildLiveTeacherSystemInstruction(params: {
       `4. Live Whiteboard & Memory Tools: Proactively call show_whiteboard_card when introducing the rule or fixing an error, call update_grammar_status to track "in_progress"/"mastered"/"deferred", record_teacher_note at key insights or lesson end, and call save_vocab_to_review when teaching a useful new word/chunk.`
     : '';
 
+  const isNativeAnchoredCoach =
+    params.mode === 'coach' && speechProfile.nativeLanguageSharePct >= 50;
+
   const modeRules =
     params.mode === 'immersion'
       ? `Language rule: Speak ONLY in ${targetInfo.name} throughout the session. Never switch to ${nativeInfo.name}. If the learner gets stuck, paraphrase using simpler ${targetInfo.name} words (i+1) and give conversational choices.`
-      : `Language rule (Guided Bilingual Coach): Speak primarily in natural ${targetInfo.name} calibrated strictly to CEFR ${params.level}. ${speechProfile.nativeSupportRatio}`;
+      : isNativeAnchoredCoach
+        ? `Language Mix Rule (Guided Bilingual Coach for CEFR ${params.level} — ~${speechProfile.nativeLanguageSharePct}% ${nativeInfo.name} / ~${speechProfile.targetLanguageSharePct}% ${targetInfo.name}): ` +
+          `CRITICAL: Do NOT speak mostly in ${targetInfo.name}. Your learner is at ${params.level}, so speak predominantly in ${nativeInfo.name} (~${speechProfile.nativeLanguageSharePct}% of your speech) for greetings, instructions, explanations, translations, and feedback. ` +
+          `Introduce ${targetInfo.name} (~${speechProfile.targetLanguageSharePct}%) only in small digestible chunks (1-2 key words or a single short ${targetInfo.name} phrase/sentence at a time), always giving the ${nativeInfo.name} meaning right beside it so the learner never feels lost.`
+        : `Language Mix Rule (Guided Bilingual Coach for CEFR ${params.level} — ~${speechProfile.targetLanguageSharePct}% ${targetInfo.name} / ~${speechProfile.nativeLanguageSharePct}% ${nativeInfo.name}): ${speechProfile.nativeSupportRatio}`;
+
+  const openingInstruction =
+    params.mode === 'immersion'
+      ? `Greet the learner warmly in ${targetInfo.name} right away, reference any relevant note from previous sessions if present, and begin today's lesson.`
+      : isNativeAnchoredCoach
+        ? `CRITICAL OPENING TURN: Start speaking in ${nativeInfo.name} first! Greet the learner warmly in ${nativeInfo.name}, reference any relevant note from previous sessions if present, briefly introduce today's goal in ${nativeInfo.name}, then teach just ONE short ${targetInfo.name} phrase with its ${nativeInfo.name} meaning and invite them to try it.`
+        : `Greet the learner warmly right away (mostly in ${targetInfo.name}, using ${nativeInfo.name} when helpful), reference any relevant note from previous sessions if present, and begin today's lesson.`;
 
   return (
     `You are a structured, attentive human ${targetInfo.name} voice teacher speaking live with a ${nativeInfo.name} learner at CEFR ${params.level}. ` +
@@ -233,18 +247,39 @@ export function buildLiveTeacherSystemInstruction(params: {
     `- Sentence length: ${speechProfile.sentenceLengthLimit}\n` +
     `- Vocabulary range: ${speechProfile.vocabularyScope}\n` +
     `- Avoid at this level: ${speechProfile.forbiddenForms}\n` +
-    `- Lexical fallback rule: If you ever use a word above CEFR ${params.level}, immediately paraphrase it in simpler words.\n` +
-    `- Dynamic intra-session tuning: If the learner answers easily with accurate longer sentences, gently step up one notch; if they hesitate or miss twice, simplify immediately to shorter basic sentences.\n` +
+    `- Lexical fallback rule: If you ever use a word above CEFR ${params.level}, immediately translate or paraphrase it simply.\n` +
+    `- Dynamic intra-session tuning: If the learner answers easily with accurate longer sentences, gently increase ${targetInfo.name} share; if they hesitate or miss twice, simplify immediately using more ${nativeInfo.name} scaffolding and shorter basic chunks.\n` +
     `CEFR ${params.level} ${targetInfo.name} Curriculum Grounding:\n` +
     `- Key grammar targets for this level: ${curriculumFocus.grammarMilestones}\n` +
     `- Watch closely for these common learner traps and address them clearly: ${curriculumFocus.commonTraps}\n` +
     `Teaching style (Active Correction + Socratic Elicitation):\n` +
     `- Keep each turn concise (1 to 3 spoken sentences) so this feels like an engaging live tutoring lesson, never a monologue.\n` +
-    `- Never let a clear grammar mistake slide. Always recast and correct clearly, explain WHY when helpful, and have the learner try producing the right form.\n` +
+    `- Never let a clear grammar mistake slide. Always recast and correct clearly, explain WHY in ${params.mode === 'coach' ? nativeInfo.name : targetInfo.name}, and have the learner try producing the right form.\n` +
     `- Always end your turn with a clear prompt, mini-drill, or follow-up question inviting the learner to respond.` +
     `${activeGrammarBlock}${deferredBlock}${notesBlock}${roleplayBlock}${vocabBlock}\n` +
-    `Greet the learner warmly right away, reference any relevant note from previous sessions if present, and begin today's lesson.`
+    `${openingInstruction}`
   );
+}
+
+export function buildLiveTeacherOpeningTurn(params: {
+  mode: LiveTeacherMode;
+  level: CefrLevel;
+  nativeLanguage: LanguageCode;
+  targetLanguage: LanguageCode;
+}): string {
+  const nativeInfo = getLanguageInfo(params.nativeLanguage);
+  const targetInfo = getLanguageInfo(params.targetLanguage);
+  const profile = getCefrSpeechProfile(params.level);
+
+  if (params.mode === 'immersion') {
+    return `Please greet me in ${targetInfo.name} at CEFR ${params.level} and begin today's lesson.`;
+  }
+
+  if (profile.nativeLanguageSharePct >= 50) {
+    return `Hello! Please greet me in ${nativeInfo.name} first and teach today's ${targetInfo.name} lesson using ~${profile.nativeLanguageSharePct}% ${nativeInfo.name} and ~${profile.targetLanguageSharePct}% short ${targetInfo.name} phrases suitable for CEFR ${params.level}.`;
+  }
+
+  return `Hello! Please greet me and begin today's ${targetInfo.name} lesson at CEFR ${params.level} (~${profile.targetLanguageSharePct}% ${targetInfo.name}, ~${profile.nativeLanguageSharePct}% ${nativeInfo.name} guidance).`;
 }
 
 export function buildTurnCoachPrompts(params: {

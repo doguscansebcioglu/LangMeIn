@@ -18,6 +18,7 @@ import {
   upsertGrammarProgress,
 } from '../db/repository';
 import { GEMINI_LIVE_MODEL } from '../domain/aiConfig';
+import { getCefrSpeechProfile } from '../content/curriculumRegistry';
 import { getLanguageInfo } from '../domain/languages';
 import type {
   CefrLevel,
@@ -41,7 +42,10 @@ import {
   downsampleTo16kHz,
   float32ToPcm16Base64,
 } from '../services/pcmAudio';
-import { buildLiveTeacherSystemInstruction } from '../services/prompts';
+import {
+  buildLiveTeacherOpeningTurn,
+  buildLiveTeacherSystemInstruction,
+} from '../services/prompts';
 import {
   TeacherWhiteboard,
   type SavedVocabBadge,
@@ -137,6 +141,7 @@ export function LiveTeacherRoom({
   const { db, speakLessonAudio } = useApp();
   const nativeInfo = getLanguageInfo(nativeLanguage);
   const targetInfo = getLanguageInfo(targetLanguage);
+  const speechProfile = getCefrSpeechProfile(level);
 
   const [status, setStatus] = useState<
     'idle' | 'connecting' | 'connected' | 'error' | 'closed'
@@ -460,7 +465,12 @@ export function LiveTeacherRoom({
       conn.sendClientTurn?.(
         recentLines
           ? `Our connection briefly dropped. Continue smoothly from where we left off without re-introducing yourself. Recent turns: ${recentLines}`
-          : "Hello, please greet me warmly and begin today's lesson."
+          : buildLiveTeacherOpeningTurn({
+              mode,
+              level,
+              nativeLanguage,
+              targetLanguage,
+            })
       );
     } catch (err) {
       setStatus('error');
@@ -702,8 +712,10 @@ export function LiveTeacherRoom({
               Guided Bilingual Coach
             </div>
             <div className="text-xs text-slate-600 mt-0.5">
-              Speaks {targetInfo.name}, corrects mistakes, and explains why in{' '}
-              {nativeInfo.name}.
+              {speechProfile.nativeLanguageSharePct}% {nativeInfo.name} /{' '}
+              {speechProfile.targetLanguageSharePct}% {targetInfo.name} for{' '}
+              {level} — explains clearly in {nativeInfo.name} and drills{' '}
+              {targetInfo.name}.
             </div>
           </button>
 

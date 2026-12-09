@@ -139,4 +139,26 @@ describe('pedagogical prompts v2', () => {
     expect(c1En.toLowerCase()).toContain('native');
     expect(c1En).not.toContain('5-8 words');
   });
+
+  it('anchors A1/A2 Bilingual Coach predominantly in nativeLanguage and gradually shifts toward targetLanguage at higher levels', () => {
+    const a1Es = buildLiveTeacherSystemInstruction({
+      nativeLanguage: 'tr',
+      targetLanguage: 'es',
+      level: 'A1',
+      mode: 'coach',
+    });
+    expect(a1Es).toContain('75% Turkish');
+    expect(a1Es).toContain('25% Spanish');
+    expect(a1Es).toContain('Do NOT speak mostly in Spanish');
+    expect(a1Es).toContain('Start speaking in Turkish first');
+
+    const b2Es = buildLiveTeacherSystemInstruction({
+      nativeLanguage: 'tr',
+      targetLanguage: 'es',
+      level: 'B2',
+      mode: 'coach',
+    });
+    expect(b2Es).toContain('90% Spanish');
+    expect(b2Es).not.toContain('Do NOT speak mostly in Spanish');
+  });
 });
