@@ -2,6 +2,7 @@ import { AlertTriangle, Languages, Settings, WifiOff, X } from 'lucide-react';
 import { Link, Outlet, useNavigate } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { useApp } from '../context/AppContext';
+import { InstallAppButton } from './InstallAppButton';
 
 export function Layout({ children }: { children?: ReactNode }) {
   const {
@@ -33,6 +34,8 @@ export function Layout({ children }: { children?: ReactNode }) {
                 <span>Offline — reviews available</span>
               </span>
             )}
+
+            <InstallAppButton />
 
             {profiles.length >= 2 && activeProfile && (
               <select

@@ -28,25 +28,58 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg'],
+      includeAssets: [
+        'icon.svg',
+        'apple-touch-icon.png',
+        'pwa-192x192.png',
+        'pwa-512x512.png',
+        'pwa-maskable-512x512.png',
+      ],
       manifest: {
+        id: '/',
         name: 'LangMeIn',
         short_name: 'LangMeIn',
-        description: 'Local-first AI language learning with spaced repetition',
+        description:
+          'Local-first AI language learning with live voice tutoring and spaced repetition',
+        start_url: '/',
+        scope: '/',
+        display: 'standalone',
         theme_color: '#4f46e5',
         background_color: '#f8fafc',
-        display: 'standalone',
         icons: [
           {
-            src: 'icon.svg',
+            src: '/pwa-192x192.png',
+            sizes: '192x192',
+            type: 'image/png',
+            purpose: 'any',
+          },
+          {
+            src: '/pwa-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'any',
+          },
+          {
+            src: '/pwa-maskable-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable',
+          },
+          {
+            src: '/icon.svg',
             sizes: 'any',
             type: 'image/svg+xml',
-            purpose: 'any maskable',
+            purpose: 'any',
           },
         ],
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        navigateFallback: '/index.html',
+        cleanupOutdatedCaches: true,
+      },
+      devOptions: {
+        enabled: true,
       },
     }),
   ],
