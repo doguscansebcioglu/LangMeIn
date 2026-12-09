@@ -81,6 +81,7 @@ export function computeRmsLevel(samples: Float32Array): number {
 export class PcmStreamPlayer {
   private readonly context: AudioContext;
   private nextStartTime = 0;
+  private playbackEndMs = 0;
   private activeSources = new Set<AudioBufferSourceNode>();
 
   constructor(sampleRate = 24_000) {
@@ -110,7 +111,7 @@ export class PcmStreamPlayer {
     }
   }
 
-  enqueuePcm16Base64(base64: string): void {
+  enqueuePcm16Base64(base64: string, nowMs = Date.now()): void {
     if (this.context.state === 'suspended') {
       void this.context.resume();
     }
@@ -128,12 +129,18 @@ export class PcmStreamPlayer {
     const startTime =
       this.nextStartTime > now ? this.nextStartTime : now + 0.015;
     this.nextStartTime = startTime + buffer.duration;
+    const delayUntilEndMs = Math.max(0, (this.nextStartTime - now) * 1000);
+    this.playbackEndMs = Math.max(this.playbackEndMs, nowMs + delayUntilEndMs);
 
     this.activeSources.add(source);
     source.onended = () => {
       this.activeSources.delete(source);
     };
     source.start(startTime);
+  }
+
+  isOutputActive(tailMs = 300, nowMs = Date.now()): boolean {
+    return this.activeSources.size > 0 || nowMs < this.playbackEndMs + tailMs;
   }
 
   interrupt(): void {
@@ -146,6 +153,7 @@ export class PcmStreamPlayer {
       }
     }
     this.activeSources.clear();
+    this.playbackEndMs = 0;
     this.nextStartTime = this.context.currentTime;
   }
 

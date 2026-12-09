@@ -101,6 +101,14 @@ function appendOrUpdateTranscript(
   ];
 }
 
+export function shouldGateMicAudio(
+  player: { isOutputActive(tailMs?: number): boolean } | null | undefined,
+  echoShieldEnabled: boolean
+): boolean {
+  if (!echoShieldEnabled || !player) return false;
+  return player.isOutputActive(300);
+}
+
 export function LiveTeacherRoom({
   geminiApiKey,
   ttsVoice,
@@ -138,7 +146,11 @@ export function LiveTeacherRoom({
   const [micActive, setMicActive] = useState(false);
   const [micSignalDetected, setMicSignalDetected] = useState(false);
   const [aiSpeaking, setAiSpeaking] = useState(false);
+  const [echoShieldEnabled, setEchoShieldEnabled] = useState(true);
   const [micWarning, setMicWarning] = useState<string | null>(null);
+
+  const echoShieldRef = useRef(echoShieldEnabled);
+  echoShieldRef.current = echoShieldEnabled;
 
   const connectionRef = useRef<LiveTeacherConnection | null>(null);
   const playerRef = useRef<PcmStreamPlayer | null>(null);
@@ -441,6 +453,9 @@ export function LiveTeacherRoom({
 
       const inputSampleRate = captureContext.sampleRate;
       processor.onaudioprocess = (event) => {
+        if (shouldGateMicAudio(playerRef.current, echoShieldRef.current)) {
+          return;
+        }
         const channel = event.inputBuffer.getChannelData(0);
         const rms = computeRmsLevel(channel);
         if (rms > 0.008) {
@@ -695,16 +710,45 @@ export function LiveTeacherRoom({
                 <span>End Call</span>
               </button>
 
+              {aiSpeaking && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playerRef.current?.interrupt();
+                    setAiSpeaking(false);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+                >
+                  <span>Interrupt Teacher</span>
+                </button>
+              )}
+
+              <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={echoShieldEnabled}
+                  onChange={(e) => setEchoShieldEnabled(e.target.checked)}
+                  className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                />
+                <span>Mute mic while teacher speaks</span>
+              </label>
+
               <span className="text-xs text-slate-500 ml-auto flex items-center gap-2">
                 {micActive && (
                   <span
                     className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                      micSignalDetected
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : 'bg-slate-100 text-slate-600'
+                      aiSpeaking && echoShieldEnabled
+                        ? 'bg-amber-100 text-amber-800'
+                        : micSignalDetected
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-slate-100 text-slate-600'
                     }`}
                   >
-                    {micSignalDetected ? 'Mic streaming' : 'Mic listening...'}
+                    {aiSpeaking && echoShieldEnabled
+                      ? 'Mic paused (teacher speaking)'
+                      : micSignalDetected
+                        ? 'Mic streaming'
+                        : 'Mic listening...'}
                   </span>
                 )}
                 {aiSpeaking && (

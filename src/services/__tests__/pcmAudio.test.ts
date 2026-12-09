@@ -83,11 +83,15 @@ describe('pcmAudio utilities', () => {
       expect(resumeMock).toHaveBeenCalledTimes(1);
 
       const sampleB64 = float32ToPcm16Base64(new Float32Array([0.1, -0.1]));
-      player.enqueuePcm16Base64(sampleB64);
+      const now = 10_000;
+      player.enqueuePcm16Base64(sampleB64, now);
       expect(startMock).toHaveBeenCalled();
+      expect(player.isOutputActive(300, now)).toBe(true);
+      expect(player.isOutputActive(300, now + 200)).toBe(true);
 
       player.interrupt();
       expect(stopMock).toHaveBeenCalled();
+      expect(player.isOutputActive(300, now)).toBe(false);
     } finally {
       (globalThis as unknown as { AudioContext: unknown }).AudioContext = originalAudioCtx;
     }

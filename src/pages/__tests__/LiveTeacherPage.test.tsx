@@ -12,6 +12,7 @@ import {
 import type { AiService } from '../../services/geminiClient';
 import * as liveClient from '../../services/geminiLiveClient';
 import { LiveTeacherPage } from '../LiveTeacherPage';
+import { shouldGateMicAudio } from '../../components/LiveTeacherRoom';
 
 describe('LiveTeacherPage', () => {
   const dbs: LangMeInDB[] = [];
@@ -257,5 +258,15 @@ describe('LiveTeacherPage', () => {
     const storedProgress = await db.grammarProgress.toArray();
     expect(storedProgress).toHaveLength(1);
     expect(storedProgress[0].status).toBe('deferred');
+  });
+
+  it('gates outgoing mic audio while teacher output is playing unless echo shield is disabled', () => {
+    const activePlayer = { isOutputActive: () => true };
+    const idlePlayer = { isOutputActive: () => false };
+
+    expect(shouldGateMicAudio(activePlayer, true)).toBe(true);
+    expect(shouldGateMicAudio(activePlayer, false)).toBe(false);
+    expect(shouldGateMicAudio(idlePlayer, true)).toBe(false);
+    expect(shouldGateMicAudio(null, true)).toBe(false);
   });
 });
