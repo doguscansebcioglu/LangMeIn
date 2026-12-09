@@ -66,6 +66,20 @@ describe('StudyGuidesPage', () => {
     expect(screen.getAllByText(/Nominativ/i).length).toBeGreaterThan(0);
 
     await user.click(
+      screen.getByRole('button', { name: /Phonetics & Script/i })
+    );
+    expect(
+      (await screen.findAllByText(/Umlauts/i)).length
+    ).toBeGreaterThan(0);
+
+    await user.click(
+      screen.getByRole('button', { name: /Verbs & Patterns/i })
+    );
+    expect(
+      (await screen.findAllByText(/Satzklammer/i)).length
+    ).toBeGreaterThan(0);
+
+    await user.click(
       screen.getByRole('button', { name: /A1–C2 Curriculum Guide/i })
     );
     expect(
@@ -73,10 +87,13 @@ describe('StudyGuidesPage', () => {
     ).toBeGreaterThan(0);
 
     await user.click(
-      screen.getByRole('button', { name: /Learning Playbook/i })
+      screen.getByRole('button', { name: /Method & False Friends/i })
     );
     expect(
       (await screen.findAllByText(/Comprehensible Input/i)).length
+    ).toBeGreaterThan(0);
+    expect(
+      (await screen.findAllByText(/bekommen/i)).length
     ).toBeGreaterThan(0);
   });
 });

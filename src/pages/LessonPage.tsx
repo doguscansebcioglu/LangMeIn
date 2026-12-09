@@ -19,10 +19,10 @@ import {
 } from '../components/ExerciseRunner';
 import { LiveTeacherRoom } from '../components/LiveTeacherRoom';
 import { MarkdownView } from '../components/MarkdownView';
+import { QuickReferencePanel } from '../components/QuickReferencePanel';
 import { SessionSummaryCard } from '../components/SessionSummaryCard';
 import {
   getCefrSpeechProfile,
-  getLanguageCheatSheet,
 } from '../content/curriculumRegistry';
 import { useApp } from '../context/AppContext';
 import {
@@ -506,7 +506,7 @@ export function LessonPage() {
 
             {showCheatSheet && (
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 max-h-96 overflow-y-auto">
-                <MarkdownView content={getLanguageCheatSheet(targetLang)} />
+                <QuickReferencePanel language={targetLang} />
               </div>
             )}
           </div>

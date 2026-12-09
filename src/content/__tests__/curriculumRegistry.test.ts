@@ -1,23 +1,32 @@
 import { describe, expect, it } from 'vitest';
 import { CEFR_LEVELS, LANGUAGES } from '../../domain/languages';
 import {
+  FALSE_FRIENDS_GUIDE_MD,
   PEDAGOGY_PLAYBOOK_MD,
   getCefrSpeechProfile,
   getCurriculumGuide,
   getLanguageCheatSheet,
   getLanguageCurriculumFocus,
+  getPhoneticsGuide,
+  getVerbsAndPatternsGuide,
 } from '../curriculumRegistry';
 
 describe('curriculumRegistry', () => {
-  it('loads the pedagogy playbook and a non-empty cheat sheet + curriculum guide for every supported language', () => {
+  it('loads the pedagogy playbook, false friends guide, and 4 non-empty reference guides for every supported language', () => {
     expect(PEDAGOGY_PLAYBOOK_MD).toContain('Comprehensible Input');
     expect(PEDAGOGY_PLAYBOOK_MD).toContain('90–100 hours');
+    expect(FALSE_FRIENDS_GUIDE_MD).toContain('False Friends');
+    expect(FALSE_FRIENDS_GUIDE_MD).toContain('embarazada');
 
     for (const lang of LANGUAGES) {
       const sheet = getLanguageCheatSheet(lang.code);
       const guide = getCurriculumGuide(lang.code);
+      const phonetics = getPhoneticsGuide(lang.code);
+      const verbs = getVerbsAndPatternsGuide(lang.code);
       expect(sheet.length).toBeGreaterThan(500);
       expect(guide.length).toBeGreaterThan(500);
+      expect(phonetics.length).toBeGreaterThan(400);
+      expect(verbs.length).toBeGreaterThan(400);
     }
   });
 

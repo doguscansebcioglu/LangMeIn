@@ -1,22 +1,38 @@
 import type { CefrLevel, LanguageCode } from '../domain/types';
 
 import pedagogyPlaybookMd from './curriculum/pedagogy-and-cefr-roadmap.md?raw';
+import falseFriendsMd from './curriculum/false-friends-and-transfer-guide.md?raw';
 import enCheatsheetMd from './curriculum/en-cheatsheet.md?raw';
 import enGuideMd from './curriculum/en-curriculum-guide.md?raw';
+import enPhoneticsMd from './curriculum/en-phonetics-and-script.md?raw';
+import enVerbsMd from './curriculum/en-verbs-and-patterns.md?raw';
 import deCheatsheetMd from './curriculum/de-cheatsheet.md?raw';
 import deGuideMd from './curriculum/de-curriculum-guide.md?raw';
+import dePhoneticsMd from './curriculum/de-phonetics-and-script.md?raw';
+import deVerbsMd from './curriculum/de-verbs-and-patterns.md?raw';
 import esCheatsheetMd from './curriculum/es-cheatsheet.md?raw';
 import esGuideMd from './curriculum/es-curriculum-guide.md?raw';
+import esPhoneticsMd from './curriculum/es-phonetics-and-script.md?raw';
+import esVerbsMd from './curriculum/es-verbs-and-patterns.md?raw';
 import frCheatsheetMd from './curriculum/fr-cheatsheet.md?raw';
 import frGuideMd from './curriculum/fr-curriculum-guide.md?raw';
+import frPhoneticsMd from './curriculum/fr-phonetics-and-script.md?raw';
+import frVerbsMd from './curriculum/fr-verbs-and-patterns.md?raw';
 import itCheatsheetMd from './curriculum/it-cheatsheet.md?raw';
 import itGuideMd from './curriculum/it-curriculum-guide.md?raw';
+import itPhoneticsMd from './curriculum/it-phonetics-and-script.md?raw';
+import itVerbsMd from './curriculum/it-verbs-and-patterns.md?raw';
 import jaCheatsheetMd from './curriculum/ja-cheatsheet.md?raw';
 import jaGuideMd from './curriculum/ja-curriculum-guide.md?raw';
+import jaPhoneticsMd from './curriculum/ja-phonetics-and-script.md?raw';
+import jaVerbsMd from './curriculum/ja-verbs-and-patterns.md?raw';
 import trCheatsheetMd from './curriculum/tr-cheatsheet.md?raw';
 import trGuideMd from './curriculum/tr-curriculum-guide.md?raw';
+import trPhoneticsMd from './curriculum/tr-phonetics-and-script.md?raw';
+import trVerbsMd from './curriculum/tr-verbs-and-patterns.md?raw';
 
 export const PEDAGOGY_PLAYBOOK_MD: string = pedagogyPlaybookMd;
+export const FALSE_FRIENDS_GUIDE_MD: string = falseFriendsMd;
 
 const CHEAT_SHEETS: Record<LanguageCode, string> = {
   en: enCheatsheetMd,
@@ -36,6 +52,26 @@ const CURRICULUM_GUIDES: Record<LanguageCode, string> = {
   it: itGuideMd,
   ja: jaGuideMd,
   tr: trGuideMd,
+};
+
+const PHONETICS_GUIDES: Record<LanguageCode, string> = {
+  en: enPhoneticsMd,
+  de: dePhoneticsMd,
+  es: esPhoneticsMd,
+  fr: frPhoneticsMd,
+  it: itPhoneticsMd,
+  ja: jaPhoneticsMd,
+  tr: trPhoneticsMd,
+};
+
+const VERBS_PATTERNS_GUIDES: Record<LanguageCode, string> = {
+  en: enVerbsMd,
+  de: deVerbsMd,
+  es: esVerbsMd,
+  fr: frVerbsMd,
+  it: itVerbsMd,
+  ja: jaVerbsMd,
+  tr: trVerbsMd,
 };
 
 export interface CurriculumFocus {
@@ -330,6 +366,14 @@ export function getLanguageCheatSheet(code: LanguageCode): string {
 
 export function getCurriculumGuide(code: LanguageCode): string {
   return CURRICULUM_GUIDES[code];
+}
+
+export function getPhoneticsGuide(code: LanguageCode): string {
+  return PHONETICS_GUIDES[code];
+}
+
+export function getVerbsAndPatternsGuide(code: LanguageCode): string {
+  return VERBS_PATTERNS_GUIDES[code];
 }
 
 export function getLanguageCurriculumFocus(

@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
+  AudioLines,
   BookOpenCheck,
   Compass,
   FileText,
   GraduationCap,
+  Layers,
   Mic,
 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -13,17 +15,20 @@ import {
   extractMarkdownHeadings,
 } from '../components/MarkdownView';
 import {
+  FALSE_FRIENDS_GUIDE_MD,
   PEDAGOGY_PLAYBOOK_MD,
   getCurriculumGuide,
   getLanguageCheatSheet,
   getLanguageCurriculumFocus,
+  getPhoneticsGuide,
+  getVerbsAndPatternsGuide,
 } from '../content/curriculumRegistry';
 import { useApp } from '../context/AppContext';
 import { getCourse } from '../db/repository';
 import { getLanguageInfo } from '../domain/languages';
 import type { Course } from '../domain/types';
 
-type GuideTab = 'cheatsheet' | 'curriculum' | 'playbook';
+type GuideTab = 'cheatsheet' | 'phonetics' | 'verbs' | 'curriculum' | 'method';
 
 export function StudyGuidesPage() {
   const { courseId } = useParams<{ courseId: string }>();
@@ -82,16 +87,20 @@ export function StudyGuidesPage() {
   const activeMarkdown =
     activeTab === 'cheatsheet'
       ? getLanguageCheatSheet(course.targetLanguage)
-      : activeTab === 'curriculum'
-        ? getCurriculumGuide(course.targetLanguage)
-        : PEDAGOGY_PLAYBOOK_MD;
+      : activeTab === 'phonetics'
+        ? getPhoneticsGuide(course.targetLanguage)
+        : activeTab === 'verbs'
+          ? getVerbsAndPatternsGuide(course.targetLanguage)
+          : activeTab === 'curriculum'
+            ? getCurriculumGuide(course.targetLanguage)
+            : `${PEDAGOGY_PLAYBOOK_MD}\n\n---\n\n${FALSE_FRIENDS_GUIDE_MD}`;
 
   const headings = extractMarkdownHeadings(activeMarkdown).filter(
     (h) => h.level === 2
   );
 
   return (
-    <div className="max-w-3xl mx-auto space-y-5">
+    <div className="max-w-4xl mx-auto space-y-5">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -100,7 +109,8 @@ export function StudyGuidesPage() {
             <span>{langInfo.name} Cheat Sheet &amp; Study Guides</span>
           </h1>
           <p className="text-sm text-slate-600 mt-0.5">
-            Offline reference tables, grammar roadmaps, and mistake fixes.
+            Offline grammar tables, phonetics &amp; script drills, verb
+            matrices, false friends, and A1–C2 roadmap.
           </p>
         </div>
 
@@ -136,42 +146,66 @@ export function StudyGuidesPage() {
       </div>
 
       {/* Document Tabs */}
-      <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-slate-100 p-1.5">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 rounded-2xl bg-slate-100 p-1.5">
         <button
           type="button"
           onClick={() => setActiveTab('cheatsheet')}
-          className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold transition ${
+          className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition ${
             activeTab === 'cheatsheet'
               ? 'bg-white text-indigo-700 shadow-sm'
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <FileText className="w-4 h-4 shrink-0" />
+          <FileText className="w-3.5 h-3.5 shrink-0" />
           <span>Quick Cheat Sheet</span>
         </button>
         <button
           type="button"
+          onClick={() => setActiveTab('phonetics')}
+          className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition ${
+            activeTab === 'phonetics'
+              ? 'bg-white text-indigo-700 shadow-sm'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <AudioLines className="w-3.5 h-3.5 shrink-0" />
+          <span>Phonetics &amp; Script</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('verbs')}
+          className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition ${
+            activeTab === 'verbs'
+              ? 'bg-white text-indigo-700 shadow-sm'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <Layers className="w-3.5 h-3.5 shrink-0" />
+          <span>Verbs &amp; Patterns</span>
+        </button>
+        <button
+          type="button"
           onClick={() => setActiveTab('curriculum')}
-          className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold transition ${
+          className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition ${
             activeTab === 'curriculum'
               ? 'bg-white text-indigo-700 shadow-sm'
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <GraduationCap className="w-4 h-4 shrink-0" />
+          <GraduationCap className="w-3.5 h-3.5 shrink-0" />
           <span>A1–C2 Curriculum Guide</span>
         </button>
         <button
           type="button"
-          onClick={() => setActiveTab('playbook')}
-          className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold transition ${
-            activeTab === 'playbook'
+          onClick={() => setActiveTab('method')}
+          className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition col-span-2 sm:col-span-1 ${
+            activeTab === 'method'
               ? 'bg-white text-indigo-700 shadow-sm'
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <Compass className="w-4 h-4 shrink-0" />
-          <span>Learning Playbook</span>
+          <Compass className="w-3.5 h-3.5 shrink-0" />
+          <span>Method &amp; False Friends</span>
         </button>
       </div>
 

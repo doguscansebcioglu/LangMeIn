@@ -12,8 +12,7 @@ import {
 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { LiveTeacherRoom } from '../components/LiveTeacherRoom';
-import { MarkdownView } from '../components/MarkdownView';
-import { getLanguageCheatSheet } from '../content/curriculumRegistry';
+import { QuickReferencePanel } from '../components/QuickReferencePanel';
 import {
   getGrammarUnitById,
   getGrammarUnitsForCourse,
@@ -203,7 +202,7 @@ export function LiveTeacherPage() {
 
       {showCheatSheet && (
         <div className="bg-white rounded-2xl border border-amber-200 p-4 max-h-80 overflow-y-auto">
-          <MarkdownView content={getLanguageCheatSheet(course.targetLanguage)} />
+          <QuickReferencePanel language={course.targetLanguage} />
         </div>
       )}
 
