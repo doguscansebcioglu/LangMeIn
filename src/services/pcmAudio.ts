@@ -65,6 +65,15 @@ export function pcm16Base64ToFloat32(base64: string): Float32Array {
   return output;
 }
 
+export function computeRmsLevel(samples: Float32Array): number {
+  if (samples.length === 0) return 0;
+  let sumSquares = 0;
+  for (let i = 0; i < samples.length; i += 1) {
+    sumSquares += samples[i] * samples[i];
+  }
+  return Math.sqrt(sumSquares / samples.length);
+}
+
 /**
  * Queues 24kHz mono PCM chunks from Gemini Live API onto Web Audio API cleanly
  * and stops all queued chunks immediately when the model is interrupted.
@@ -79,7 +88,26 @@ export class PcmStreamPlayer {
       window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext })
         .webkitAudioContext;
-    this.context = new AudioCtx({ sampleRate });
+    try {
+      this.context = new AudioCtx({ sampleRate });
+    } catch {
+      this.context = new AudioCtx();
+    }
+  }
+
+  async unlock(): Promise<void> {
+    if (this.context.state === 'suspended') {
+      await this.context.resume();
+    }
+    try {
+      const silent = this.context.createBuffer(1, 1, 24_000);
+      const source = this.context.createBufferSource();
+      source.buffer = silent;
+      source.connect(this.context.destination);
+      source.start(0);
+    } catch {
+      // Ignore if AudioContext cannot schedule a silent warm-up buffer.
+    }
   }
 
   enqueuePcm16Base64(base64: string): void {
@@ -90,13 +118,15 @@ export class PcmStreamPlayer {
     if (samples.length === 0) return;
 
     const buffer = this.context.createBuffer(1, samples.length, 24_000);
-    buffer.copyToChannel(new Float32Array(samples), 0);
+    buffer.getChannelData(0).set(samples);
 
     const source = this.context.createBufferSource();
     source.buffer = buffer;
     source.connect(this.context.destination);
 
-    const startTime = Math.max(this.context.currentTime, this.nextStartTime);
+    const now = this.context.currentTime;
+    const startTime =
+      this.nextStartTime > now ? this.nextStartTime : now + 0.015;
     this.nextStartTime = startTime + buffer.duration;
 
     this.activeSources.add(source);

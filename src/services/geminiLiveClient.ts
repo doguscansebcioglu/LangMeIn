@@ -16,6 +16,10 @@ export interface LiveSessionHandle {
     audioStreamEnd?: boolean;
     text?: string;
   }): void;
+  sendClientContent?(params: {
+    turns?: Array<{ role: string; parts: Array<{ text: string }> }>;
+    turnComplete?: boolean;
+  }): void;
   sendToolResponse?(params: LiveSendToolResponseParameters): void;
   close(): void;
 }
@@ -55,6 +59,7 @@ export interface LiveTeacherConnection {
   sendAudioChunk(base64Pcm16k: string): void;
   endAudioStream(): void;
   sendText(text: string): void;
+  sendClientTurn?(text: string): void;
   close(): void;
 }
 
@@ -300,6 +305,18 @@ export async function connectLiveTeacher(
     sendText(text: string) {
       const trimmed = text.trim();
       if (trimmed) {
+        sessionHandle.sendRealtimeInput({ text: trimmed });
+      }
+    },
+    sendClientTurn(text: string) {
+      const trimmed = text.trim();
+      if (!trimmed) return;
+      if (sessionHandle.sendClientContent) {
+        sessionHandle.sendClientContent({
+          turns: [{ role: 'user', parts: [{ text: trimmed }] }],
+          turnComplete: true,
+        });
+      } else {
         sessionHandle.sendRealtimeInput({ text: trimmed });
       }
     },

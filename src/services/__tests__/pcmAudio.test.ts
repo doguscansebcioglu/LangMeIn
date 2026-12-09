@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  PcmStreamPlayer,
   base64ToBytes,
   bytesToBase64,
   downsampleTo16kHz,
@@ -41,5 +42,54 @@ describe('pcmAudio utilities', () => {
 
     const sameRate = downsampleTo16kHz(samples, 16_000);
     expect(sameRate).toBe(samples);
+  });
+
+  it('unlocks suspended AudioContext and schedules/interrupts 24kHz PCM chunks safely', async () => {
+    const resumeMock = vi.fn().mockResolvedValue(undefined);
+    const startMock = vi.fn();
+    const stopMock = vi.fn();
+    const connectMock = vi.fn();
+    const channelData = new Float32Array(4);
+
+    class FakeAudioContext {
+      state: AudioContextState = 'suspended';
+      currentTime = 1.0;
+      destination = {};
+      resume = resumeMock;
+      close = vi.fn().mockResolvedValue(undefined);
+      createBuffer(_ch: number, len: number) {
+        return {
+          duration: len / 24_000,
+          getChannelData: () => new Float32Array(len).fill(0, 0, Math.min(len, channelData.length)),
+        };
+      }
+      createBufferSource() {
+        return {
+          buffer: null,
+          connect: connectMock,
+          disconnect: vi.fn(),
+          start: startMock,
+          stop: stopMock,
+          onended: null,
+        };
+      }
+    }
+
+    const originalAudioCtx = globalThis.AudioContext;
+    (globalThis as unknown as { AudioContext: unknown }).AudioContext = FakeAudioContext;
+    try {
+      const player = new PcmStreamPlayer(24_000);
+      await player.unlock();
+      expect(resumeMock).toHaveBeenCalledTimes(1);
+
+      const sampleB64 = float32ToPcm16Base64(new Float32Array([0.1, -0.1]));
+      player.enqueuePcm16Base64(sampleB64);
+      expect(startMock).toHaveBeenCalled();
+
+      player.interrupt();
+      expect(stopMock).toHaveBeenCalled();
+    } finally {
+      (globalThis as unknown as { AudioContext: unknown }).AudioContext = originalAudioCtx;
+    }
   });
 });

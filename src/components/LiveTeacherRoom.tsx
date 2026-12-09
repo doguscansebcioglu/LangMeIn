@@ -41,6 +41,7 @@ import {
 } from '../services/geminiLiveClient';
 import {
   PcmStreamPlayer,
+  computeRmsLevel,
   downsampleTo16kHz,
   float32ToPcm16Base64,
 } from '../services/pcmAudio';
@@ -135,6 +136,8 @@ export function LiveTeacherRoom({
   const [unitStatusNotice, setUnitStatusNotice] = useState<string | null>(null);
   const [textInput, setTextInput] = useState('');
   const [micActive, setMicActive] = useState(false);
+  const [micSignalDetected, setMicSignalDetected] = useState(false);
+  const [aiSpeaking, setAiSpeaking] = useState(false);
   const [micWarning, setMicWarning] = useState<string | null>(null);
 
   const connectionRef = useRef<LiveTeacherConnection | null>(null);
@@ -144,6 +147,7 @@ export function LiveTeacherRoom({
     context: AudioContext;
     processor: ScriptProcessorNode;
     source: MediaStreamAudioSourceNode;
+    muteGain: GainNode;
   } | null>(null);
 
   const canCaptureMic =
@@ -156,6 +160,7 @@ export function LiveTeacherRoom({
       try {
         cap.processor.disconnect();
         cap.source.disconnect();
+        cap.muteGain.disconnect();
         cap.stream.getTracks().forEach((t) => t.stop());
         void cap.context.close();
       } catch {
@@ -165,6 +170,7 @@ export function LiveTeacherRoom({
       connectionRef.current?.endAudioStream();
     }
     setMicActive(false);
+    setMicSignalDetected(false);
   }
 
   function disconnectSession() {
@@ -311,7 +317,9 @@ export function LiveTeacherRoom({
     try {
       if (typeof window !== 'undefined' && 'AudioContext' in window) {
         try {
-          playerRef.current = new PcmStreamPlayer(24_000);
+          const player = new PcmStreamPlayer(24_000);
+          playerRef.current = player;
+          void player.unlock();
         } catch {
           playerRef.current = null;
         }
@@ -343,6 +351,7 @@ export function LiveTeacherRoom({
             setStatus('connected');
           },
           onAudioChunk: (chunk) => {
+            setAiSpeaking(true);
             playerRef.current?.enqueuePcm16Base64(chunk);
           },
           onInputTranscript: (text, finished) => {
@@ -356,19 +365,26 @@ export function LiveTeacherRoom({
             );
           },
           onInterrupted: () => {
+            setAiSpeaking(false);
             playerRef.current?.interrupt();
           },
           onTurnComplete: () => {
+            setAiSpeaking(false);
             setTranscript((prev) =>
               prev.map((m) => (m.streaming ? { ...m, streaming: false } : m))
             );
           },
           onToolCall: handleLiveToolCall,
           onError: (msg) => {
+            setAiSpeaking(false);
             setStatus('error');
             setErrorMessage(msg);
           },
-          onClose: () => {
+          onClose: (reason) => {
+            setAiSpeaking(false);
+            if (reason && reason.trim()) {
+              setErrorMessage((cur) => cur ?? `Session closed: ${reason.trim()}`);
+            }
             setStatus((cur) => (cur === 'error' ? 'error' : 'closed'));
             stopMicCapture();
           },
@@ -377,6 +393,7 @@ export function LiveTeacherRoom({
 
       connectionRef.current = conn;
       setStatus((cur) => (cur === 'connecting' ? 'connected' : cur));
+      conn.sendClientTurn?.('Hello, please greet me warmly and begin today\'s lesson.');
     } catch (err) {
       setStatus('error');
       setErrorMessage(
@@ -397,29 +414,59 @@ export function LiveTeacherRoom({
       return;
     }
 
+    let captureContext: AudioContext | null = null;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      void playerRef.current?.unlock();
       const AudioCtx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext })
           .webkitAudioContext;
-      const context = new AudioCtx();
-      const source = context.createMediaStreamSource(stream);
-      const processor = context.createScriptProcessor(4096, 1, 1);
+      captureContext = new AudioCtx();
+      void captureContext.resume();
 
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1,
+        },
+      });
+      await captureContext.resume();
+
+      const source = captureContext.createMediaStreamSource(stream);
+      const processor = captureContext.createScriptProcessor(4096, 1, 1);
+      const muteGain = captureContext.createGain();
+      muteGain.gain.value = 0;
+
+      const inputSampleRate = captureContext.sampleRate;
       processor.onaudioprocess = (event) => {
         const channel = event.inputBuffer.getChannelData(0);
-        const downsampled = downsampleTo16kHz(channel, context.sampleRate);
+        const rms = computeRmsLevel(channel);
+        if (rms > 0.008) {
+          setMicSignalDetected(true);
+        }
+        const downsampled = downsampleTo16kHz(channel, inputSampleRate);
         const pcmB64 = float32ToPcm16Base64(downsampled);
         connectionRef.current?.sendAudioChunk(pcmB64);
       };
 
       source.connect(processor);
-      processor.connect(context.destination);
-      captureRef.current = { stream, context, processor, source };
+      processor.connect(muteGain);
+      muteGain.connect(captureContext.destination);
+      captureRef.current = {
+        stream,
+        context: captureContext,
+        processor,
+        source,
+        muteGain,
+      };
       setMicWarning(null);
       setMicActive(true);
     } catch (err) {
+      if (captureContext && captureContext.state !== 'closed') {
+        void captureContext.close();
+      }
       setMicWarning(
         err instanceof Error
           ? `Microphone permission denied or unavailable (${err.message}). Type below instead!`
@@ -431,6 +478,7 @@ export function LiveTeacherRoom({
   function handleSendText(text: string) {
     const clean = text.trim();
     if (!clean || !connectionRef.current) return;
+    void playerRef.current?.unlock();
     connectionRef.current.sendText(clean);
     setTranscript((prev) => [
       ...prev,
@@ -647,8 +695,24 @@ export function LiveTeacherRoom({
                 <span>End Call</span>
               </button>
 
-              <span className="text-xs text-slate-500 ml-auto">
-                {status === 'connecting' ? 'Connecting...' : 'Live'}
+              <span className="text-xs text-slate-500 ml-auto flex items-center gap-2">
+                {micActive && (
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                      micSignalDetected
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {micSignalDetected ? 'Mic streaming' : 'Mic listening...'}
+                  </span>
+                )}
+                {aiSpeaking && (
+                  <span className="rounded-full bg-indigo-100 text-indigo-800 px-2 py-0.5 text-[11px] font-medium">
+                    Teacher speaking
+                  </span>
+                )}
+                <span>{status === 'connecting' ? 'Connecting...' : 'Live'}</span>
               </span>
             </div>
 
