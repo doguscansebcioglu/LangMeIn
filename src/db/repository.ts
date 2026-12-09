@@ -9,10 +9,14 @@ import type {
   ExercisePayload,
   ExerciseType,
   GeneratedLesson,
+  GrammarProgress,
+  GrammarUnitStatus,
   LanguageCode,
   Lesson,
   LessonStage,
   Profile,
+  TeacherNote,
+  TeacherNoteCategory,
   VocabItem,
 } from '../domain/types';
 
@@ -83,6 +87,8 @@ export async function deleteProfile(
       db.items,
       db.exercises,
       db.attempts,
+      db.grammarProgress,
+      db.teacherNotes,
     ],
     async () => {
       const courses = await db.courses
@@ -114,6 +120,8 @@ export async function deleteProfile(
           await db.lessons.where('id').anyOf(lessonIds).delete();
         }
 
+        await db.grammarProgress.where('courseId').anyOf(courseIds).delete();
+        await db.teacherNotes.where('courseId').anyOf(courseIds).delete();
         await db.courses.where('id').anyOf(courseIds).delete();
       }
 
@@ -339,6 +347,159 @@ export async function putCachedAudio(
       }
     }
   });
+}
+
+export async function listGrammarProgressForCourse(
+  db: LangMeInDB,
+  courseId: string
+): Promise<GrammarProgress[]> {
+  return db.grammarProgress.where('courseId').equals(courseId).toArray();
+}
+
+export async function upsertGrammarProgress(
+  db: LangMeInDB,
+  input: {
+    courseId: string;
+    unitId: string;
+    level: CefrLevel;
+    status: GrammarUnitStatus;
+    reason?: string;
+    nowMs?: number;
+  }
+): Promise<GrammarProgress> {
+  const id = `${input.courseId}:${input.unitId}`;
+  const entry: GrammarProgress = {
+    id,
+    courseId: input.courseId,
+    unitId: input.unitId,
+    level: input.level,
+    status: input.status,
+    ...(input.reason?.trim() ? { reason: input.reason.trim() } : {}),
+    updatedAt: input.nowMs ?? Date.now(),
+  };
+  await db.grammarProgress.put(entry);
+  return entry;
+}
+
+export async function listTeacherNotesForCourse(
+  db: LangMeInDB,
+  courseId: string
+): Promise<TeacherNote[]> {
+  const notes = await db.teacherNotes
+    .where('courseId')
+    .equals(courseId)
+    .toArray();
+  return notes.sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export async function addTeacherNote(
+  db: LangMeInDB,
+  input: {
+    courseId: string;
+    category: TeacherNoteCategory;
+    content: string;
+    unitId?: string;
+    nowMs?: number;
+  }
+): Promise<TeacherNote> {
+  const note: TeacherNote = {
+    id: generateId(),
+    courseId: input.courseId,
+    category: input.category,
+    content: input.content.trim(),
+    ...(input.unitId ? { unitId: input.unitId } : {}),
+    resolved: false,
+    createdAt: input.nowMs ?? Date.now(),
+  };
+  await db.teacherNotes.add(note);
+  return note;
+}
+
+export async function toggleTeacherNoteResolved(
+  db: LangMeInDB,
+  noteId: string,
+  resolved: boolean
+): Promise<void> {
+  await db.teacherNotes.update(noteId, { resolved });
+}
+
+export async function deleteTeacherNote(
+  db: LangMeInDB,
+  noteId: string
+): Promise<void> {
+  await db.teacherNotes.delete(noteId);
+}
+
+export async function saveLiveVocabItem(
+  db: LangMeInDB,
+  courseId: string,
+  input: {
+    term: string;
+    translation: string;
+    example: string;
+    romanization?: string;
+  }
+): Promise<VocabItem> {
+  const now = Date.now();
+  const course = await db.courses.get(courseId);
+  const deckLessonId = `live-vocab-${courseId}`;
+  const itemId = generateId();
+
+  const item: VocabItem = {
+    id: itemId,
+    courseId,
+    lessonId: deckLessonId,
+    term: input.term.trim(),
+    translation: input.translation.trim(),
+    ...(input.romanization?.trim()
+      ? { romanization: input.romanization.trim() }
+      : {}),
+    example: input.example.trim(),
+    mastery: 0,
+    dueAt: now,
+  };
+
+  const fallbackExercise: Exercise = {
+    id: generateId(),
+    lessonId: null,
+    itemId,
+    type: 'type_translation',
+    payload: {
+      type: 'type_translation',
+      prompt: `Translate: "${item.translation}"`,
+      direction: 'native_to_target',
+      acceptedAnswers: [
+        item.term,
+        ...(item.romanization ? [item.romanization] : []),
+      ],
+      hint: `Example: ${item.example}`,
+      explanation: `${item.term} = ${item.translation}`,
+    },
+    createdAt: now,
+  };
+
+  await db.transaction(
+    'rw',
+    [db.lessons, db.items, db.exercises],
+    async () => {
+      const existingDeck = await db.lessons.get(deckLessonId);
+      if (!existingDeck) {
+        await db.lessons.add({
+          id: deckLessonId,
+          courseId,
+          topic: 'Live AI Teacher Notebook',
+          level: course?.level ?? 'A1',
+          status: 'completed',
+          stage: 'completed',
+          createdAt: now,
+        });
+      }
+      await db.items.add(item);
+      await db.exercises.add(fallbackExercise);
+    }
+  );
+
+  return item;
 }
 
 export async function listItemsForCourse(

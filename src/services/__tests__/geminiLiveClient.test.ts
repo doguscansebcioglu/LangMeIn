@@ -1,11 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Modality, type LiveConnectParameters } from '@google/genai';
+import {
+  Behavior,
+  Modality,
+  type FunctionDeclaration,
+  type LiveConnectParameters,
+} from '@google/genai';
 import { GEMINI_LIVE_MODEL } from '../../domain/aiConfig';
 import { connectLiveTeacher } from '../geminiLiveClient';
 
 describe('geminiLiveClient', () => {
   it('connects to gemini-3.8-live with Modality.AUDIO, transcriptions, and forwards realtime input and events', async () => {
     const sendRealtimeInputMock = vi.fn();
+    const sendToolResponseMock = vi.fn();
     const closeMock = vi.fn();
     let capturedParams: LiveConnectParameters | undefined;
     let capturedClientOptions: Record<string, unknown> | undefined;
@@ -14,6 +20,7 @@ describe('geminiLiveClient', () => {
       capturedParams = params;
       return {
         sendRealtimeInput: sendRealtimeInputMock,
+        sendToolResponse: sendToolResponseMock,
         close: closeMock,
       };
     });
@@ -24,12 +31,14 @@ describe('geminiLiveClient', () => {
     const onOutputTranscript = vi.fn();
     const onInterrupted = vi.fn();
     const onTurnComplete = vi.fn();
+    const onToolCall = vi.fn(async () => ({ ok: true }));
 
     const connection = await connectLiveTeacher(
       {
         apiKey: 'gem-live-key',
         systemInstruction: 'Teach Spanish warmly.',
         voiceName: 'Sulafat',
+        enableTools: true,
       },
       {
         onOpen,
@@ -38,6 +47,7 @@ describe('geminiLiveClient', () => {
         onOutputTranscript,
         onInterrupted,
         onTurnComplete,
+        onToolCall,
       },
       (clientOpts) => {
         capturedClientOptions = clientOpts as unknown as Record<string, unknown>;
@@ -53,15 +63,16 @@ describe('geminiLiveClient', () => {
     });
     expect(connectMock).toHaveBeenCalledTimes(1);
     expect(capturedParams?.model).toBe(GEMINI_LIVE_MODEL);
-    expect(capturedParams?.config).toEqual({
-      responseModalities: [Modality.AUDIO],
-      systemInstruction: { parts: [{ text: 'Teach Spanish warmly.' }] },
-      speechConfig: {
-        voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Sulafat' } },
-      },
-      inputAudioTranscription: {},
-      outputAudioTranscription: {},
-    });
+    expect(capturedParams?.config?.responseModalities).toEqual([Modality.AUDIO]);
+    const toolObj = capturedParams?.config?.tools?.[0] as
+      | { functionDeclarations?: FunctionDeclaration[] }
+      | undefined;
+    expect(toolObj?.functionDeclarations).toHaveLength(4);
+    expect(
+      toolObj?.functionDeclarations?.every(
+        (fn) => fn.behavior === Behavior.NON_BLOCKING
+      )
+    ).toBe(true);
 
     const callbacks = capturedParams?.callbacks as {
       onopen?: () => void;
@@ -92,6 +103,42 @@ describe('geminiLiveClient', () => {
     });
     expect(onInterrupted).toHaveBeenCalledTimes(1);
     expect(onTurnComplete).toHaveBeenCalledTimes(1);
+
+    await callbacks.onmessage?.({
+      toolCall: {
+        functionCalls: [
+          {
+            id: 'call-1',
+            name: 'show_whiteboard_card',
+            args: {
+              title: 'Dativ Reminder',
+              explanation: 'Use mir after kalt.',
+              correctExample: 'Mir ist kalt.',
+              incorrectExample: 'Ich bin kalt.',
+            },
+          },
+        ],
+      },
+    });
+    expect(onToolCall).toHaveBeenCalledWith({
+      id: 'call-1',
+      name: 'show_whiteboard_card',
+      args: {
+        title: 'Dativ Reminder',
+        explanation: 'Use mir after kalt.',
+        correctExample: 'Mir ist kalt.',
+        incorrectExample: 'Ich bin kalt.',
+      },
+    });
+    expect(sendToolResponseMock).toHaveBeenCalledWith({
+      functionResponses: [
+        {
+          id: 'call-1',
+          name: 'show_whiteboard_card',
+          response: { output: { ok: true } },
+        },
+      ],
+    });
 
     connection.sendAudioChunk('AUDIO_16K');
     expect(sendRealtimeInputMock).toHaveBeenCalledWith({

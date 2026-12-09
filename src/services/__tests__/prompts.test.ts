@@ -73,4 +73,48 @@ describe('pedagogical prompts v2', () => {
     expect(live).toContain('N5');
     expect(live).toContain('kirei');
   });
+
+  it('builds adaptive curriculum Live Teacher prompt with mastery gate, strict correction, deferral, whiteboard, and notes', () => {
+    const prompt = buildLiveTeacherSystemInstruction({
+      nativeLanguage: 'tr',
+      targetLanguage: 'de',
+      level: 'A2',
+      mode: 'coach',
+      activeGrammarUnit: {
+        id: 'de-a2-dativ-case',
+        language: 'de',
+        level: 'A2',
+        order: 2,
+        title: 'Dativ Case & Core Dativ Prepositions',
+        summary: 'Use indirect objects cleanly.',
+        keyRule: 'dem (m/n), der (f), den + -n (pl).',
+        commonTrap: 'Using Ich bin kalt instead of Mir ist kalt.',
+      },
+      deferredUnits: [
+        {
+          unitId: 'de-a2-perfekt-haben-sein',
+          title: 'Perfekt (haben vs sein)',
+          reason: 'Confused gehen auxiliary',
+        },
+      ],
+      teacherNotes: [
+        {
+          id: 'n1',
+          courseId: 'c1',
+          category: 'mistake',
+          content: 'Forgets verb at end with weil.',
+          resolved: false,
+          createdAt: 1000,
+        },
+      ],
+    });
+
+    expect(prompt).toContain('de-a2-dativ-case');
+    expect(prompt).toContain('Dativ Case');
+    expect(prompt).toContain('2-3 accurate');
+    expect(prompt).toContain('deferred');
+    expect(prompt).toContain('Forgets verb at end with weil');
+    expect(prompt).toContain('Perfekt (haben vs sein)');
+    expect(prompt).toContain('show_whiteboard_card');
+  });
 });

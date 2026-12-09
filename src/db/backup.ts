@@ -3,8 +3,10 @@ import type {
   Attempt,
   Course,
   Exercise,
+  GrammarProgress,
   Lesson,
   Profile,
+  TeacherNote,
   VocabItem,
 } from '../domain/types';
 import type { LangMeInDB } from './database';
@@ -43,6 +45,14 @@ export async function exportProfileBackup(
     itemIds.length > 0
       ? await db.attempts.where('itemId').anyOf(itemIds).toArray()
       : [];
+  const grammarProgress =
+    courseIds.length > 0
+      ? await db.grammarProgress.where('courseId').anyOf(courseIds).toArray()
+      : [];
+  const teacherNotes =
+    courseIds.length > 0
+      ? await db.teacherNotes.where('courseId').anyOf(courseIds).toArray()
+      : [];
 
   return {
     formatVersion: 1,
@@ -58,6 +68,8 @@ export async function exportProfileBackup(
     items,
     exercises,
     attempts,
+    grammarProgress,
+    teacherNotes,
   };
 }
 
@@ -150,6 +162,27 @@ export async function importProfileBackup(
     itemId: itemIdMap.get(attempt.itemId)!,
   }));
 
+  const newGrammarProgress: GrammarProgress[] = (
+    backup.grammarProgress ?? []
+  )
+    .filter((gp) => courseIdMap.has(gp.courseId))
+    .map((gp) => {
+      const mappedCourseId = courseIdMap.get(gp.courseId)!;
+      return {
+        ...gp,
+        id: `${mappedCourseId}:${gp.unitId}`,
+        courseId: mappedCourseId,
+      };
+    });
+
+  const newTeacherNotes: TeacherNote[] = (backup.teacherNotes ?? [])
+    .filter((note) => courseIdMap.has(note.courseId))
+    .map((note) => ({
+      ...note,
+      id: generateId(),
+      courseId: courseIdMap.get(note.courseId)!,
+    }));
+
   await db.transaction(
     'rw',
     [
@@ -159,6 +192,8 @@ export async function importProfileBackup(
       db.items,
       db.exercises,
       db.attempts,
+      db.grammarProgress,
+      db.teacherNotes,
     ],
     async () => {
       await db.profiles.add(newProfile);
@@ -167,6 +202,10 @@ export async function importProfileBackup(
       if (newItems.length > 0) await db.items.bulkAdd(newItems);
       if (newExercises.length > 0) await db.exercises.bulkAdd(newExercises);
       if (newAttempts.length > 0) await db.attempts.bulkAdd(newAttempts);
+      if (newGrammarProgress.length > 0)
+        await db.grammarProgress.bulkAdd(newGrammarProgress);
+      if (newTeacherNotes.length > 0)
+        await db.teacherNotes.bulkAdd(newTeacherNotes);
     }
   );
 

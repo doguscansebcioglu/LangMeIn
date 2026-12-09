@@ -4,8 +4,10 @@ import type {
   CachedAudioClip,
   Course,
   Exercise,
+  GrammarProgress,
   Lesson,
   Profile,
+  TeacherNote,
   VocabItem,
 } from '../domain/types';
 
@@ -17,6 +19,8 @@ export class LangMeInDB extends Dexie {
   exercises!: EntityTable<Exercise, 'id'>;
   attempts!: EntityTable<Attempt, 'id'>;
   audioCache!: EntityTable<CachedAudioClip, 'key'>;
+  grammarProgress!: EntityTable<GrammarProgress, 'id'>;
+  teacherNotes!: EntityTable<TeacherNote, 'id'>;
 
   constructor(name = 'LangMeInDB') {
     super(name);
@@ -36,6 +40,17 @@ export class LangMeInDB extends Dexie {
       exercises: 'id, lessonId, itemId',
       attempts: 'id, exerciseId, itemId, answeredAt',
       audioCache: 'key, createdAt',
+    });
+    this.version(3).stores({
+      profiles: 'id, createdAt',
+      courses: 'id, profileId, [profileId+targetLanguage]',
+      lessons: 'id, courseId, [courseId+status], createdAt',
+      items: 'id, courseId, lessonId, [courseId+dueAt]',
+      exercises: 'id, lessonId, itemId',
+      attempts: 'id, exerciseId, itemId, answeredAt',
+      audioCache: 'key, createdAt',
+      grammarProgress: 'id, courseId, [courseId+level], updatedAt',
+      teacherNotes: 'id, courseId, category, createdAt',
     });
   }
 }

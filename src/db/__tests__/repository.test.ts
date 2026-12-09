@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createDatabase, type LangMeInDB } from '../database';
 import {
   MAX_AUDIO_CACHE_ENTRIES,
+  addTeacherNote,
   createCourse,
   createProfile,
   deleteProfile,
+  deleteTeacherNote,
   getCachedAudio,
   getDueItemsForCourse,
   getExercisesForItems,
@@ -12,18 +14,23 @@ import {
   getLessonBundle,
   getProfile,
   listCoursesForProfile,
+  listGrammarProgressForCourse,
   listItemsForCourse,
   listLessonsForCourse,
   listProfiles,
+  listTeacherNotesForCourse,
   markLessonCompleted,
   putCachedAudio,
   recordAttemptAndUpdateItem,
   saveGeneratedLesson,
+  saveLiveVocabItem,
   saveReviewExercises,
+  toggleTeacherNoteResolved,
   updateCourseLevel,
   updateLessonStage,
   updateProfileAiSettings,
   updateProfileApiKey,
+  upsertGrammarProgress,
 } from '../repository';
 import type { GeneratedLesson } from '../../domain/types';
 
@@ -331,5 +338,51 @@ describe('repository', () => {
     expect(await getCachedAudio(db, 'es:Sulafat:word-4')).toBeUndefined();
     expect((await getCachedAudio(db, 'es:Sulafat:word-5'))?.base64Data).toBe('data-5');
     expect((await getCachedAudio(db, 'es:Sulafat:word-204'))?.base64Data).toBe('data-204');
+  });
+
+  it('persists Live Teacher grammarProgress, teacherNotes, and live SRS vocabulary cleanly', async () => {
+    const db = freshDb();
+    const p = await createProfile(db, { name: 'Ece', nativeLanguage: 'tr' });
+    const c = await createCourse(db, {
+      profileId: p.id,
+      targetLanguage: 'de',
+      level: 'A2',
+      placementDone: true,
+    });
+
+    await upsertGrammarProgress(db, {
+      courseId: c.id,
+      unitId: 'de-a2-dativ-case',
+      level: 'A2',
+      status: 'deferred',
+      reason: 'Need a fresh round on plural -n',
+    });
+    const progress = await listGrammarProgressForCourse(db, c.id);
+    expect(progress).toHaveLength(1);
+    expect(progress[0].status).toBe('deferred');
+    expect(progress[0].reason).toContain('plural');
+
+    const note = await addTeacherNote(db, {
+      courseId: c.id,
+      category: 'mistake',
+      content: 'Uses "Ich bin kalt" instead of Dativ "Mir ist kalt".',
+      unitId: 'de-a2-dativ-case',
+    });
+    await toggleTeacherNoteResolved(db, note.id, true);
+    let notes = await listTeacherNotesForCourse(db, c.id);
+    expect(notes).toHaveLength(1);
+    expect(notes[0].resolved).toBe(true);
+
+    const savedWord = await saveLiveVocabItem(db, c.id, {
+      term: 'außerdem',
+      translation: 'ayrıca / dahası',
+      example: 'Außerdem regnet es heute.',
+    });
+    const items = await listItemsForCourse(db, c.id);
+    expect(items.some((i) => i.id === savedWord.id && i.dueAt !== null)).toBe(true);
+
+    await deleteTeacherNote(db, note.id);
+    notes = await listTeacherNotesForCourse(db, c.id);
+    expect(notes).toHaveLength(0);
   });
 });

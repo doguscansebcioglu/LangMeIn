@@ -2,16 +2,20 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createDatabase, type LangMeInDB } from '../database';
 import { exportProfileBackup, importProfileBackup } from '../backup';
 import {
+  addTeacherNote,
   createCourse,
   createProfile,
   listCoursesForProfile,
+  listGrammarProgressForCourse,
   listItemsForCourse,
   listProfiles,
+  listTeacherNotesForCourse,
   recordAttemptAndUpdateItem,
   saveGeneratedLesson,
   saveReviewExercises,
   updateProfileAiSettings,
   updateProfileApiKey,
+  upsertGrammarProgress,
 } from '../repository';
 import type { GeneratedLesson } from '../../domain/types';
 
@@ -104,6 +108,19 @@ describe('backup export and import', () => {
       },
     ]);
 
+    await upsertGrammarProgress(db, {
+      courseId: course.id,
+      unitId: 'de-b1-two-way-prepositions',
+      level: 'B1',
+      status: 'mastered',
+    });
+    await addTeacherNote(db, {
+      courseId: course.id,
+      category: 'mistake',
+      content: 'Watch Dativ after mit',
+      unitId: 'de-a2-dativ-case',
+    });
+
     const backup = await exportProfileBackup(db, original.id);
     const json = JSON.stringify(backup);
 
@@ -142,6 +159,19 @@ describe('backup export and import', () => {
     expect(await db.exercises.toArray()).toHaveLength(22);
     expect(await db.attempts.toArray()).toHaveLength(2);
     expect(await db.audioCache.count()).toBe(0);
+
+    const importedProgress = await listGrammarProgressForCourse(
+      db,
+      importedCourses[0].id
+    );
+    expect(importedProgress).toHaveLength(1);
+    expect(importedProgress[0].status).toBe('mastered');
+    const importedNotes = await listTeacherNotesForCourse(
+      db,
+      importedCourses[0].id
+    );
+    expect(importedNotes).toHaveLength(1);
+    expect(importedNotes[0].content).toBe('Watch Dativ after mit');
   });
 
   it('rejects corrupt JSON and unsupported formatVersion without modifying the database', async () => {

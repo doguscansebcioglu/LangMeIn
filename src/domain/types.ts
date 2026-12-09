@@ -188,6 +188,58 @@ export interface GeneratedExercise {
   payload: ExercisePayload;
 }
 
+export type GrammarUnitStatus =
+  | 'not_started'
+  | 'in_progress'
+  | 'mastered'
+  | 'deferred';
+
+export type TeacherNoteCategory =
+  | 'mistake'
+  | 'strength'
+  | 'preference'
+  | 'session_summary';
+
+export interface GrammarUnit {
+  id: string;
+  language: LanguageCode;
+  level: CefrLevel;
+  order: number;
+  title: string;
+  summary: string;
+  keyRule: string;
+  commonTrap: string;
+}
+
+export interface GrammarProgress {
+  id: string;
+  courseId: string;
+  unitId: string;
+  level: CefrLevel;
+  status: GrammarUnitStatus;
+  reason?: string;
+  updatedAt: number;
+}
+
+export interface TeacherNote {
+  id: string;
+  courseId: string;
+  category: TeacherNoteCategory;
+  content: string;
+  unitId?: string;
+  resolved?: boolean;
+  createdAt: number;
+}
+
+export interface WhiteboardCard {
+  id: string;
+  title: string;
+  explanation: string;
+  correctExample: string;
+  incorrectExample?: string;
+  createdAt: number;
+}
+
 export interface GeneratedLesson {
   dialogue?: LessonDialogue;
   teachingNotes?: LessonTeachingNotes;

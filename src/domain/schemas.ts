@@ -566,6 +566,32 @@ export const ProfileBackupSchema = z
         answeredAt: z.number(),
       })
     ),
+    grammarProgress: z
+      .array(
+        z.object({
+          id: nonEmptyString,
+          courseId: nonEmptyString,
+          unitId: nonEmptyString,
+          level: CefrLevelSchema,
+          status: z.enum(['not_started', 'in_progress', 'mastered', 'deferred']),
+          reason: z.string().optional(),
+          updatedAt: z.number(),
+        })
+      )
+      .optional(),
+    teacherNotes: z
+      .array(
+        z.object({
+          id: nonEmptyString,
+          courseId: nonEmptyString,
+          category: z.enum(['mistake', 'strength', 'preference', 'session_summary']),
+          content: nonEmptyString,
+          unitId: z.string().optional(),
+          resolved: z.boolean().optional(),
+          createdAt: z.number(),
+        })
+      )
+      .optional(),
   })
   .superRefine((data, ctx) => {
     const courseIds = new Set(data.courses.map((c) => c.id));

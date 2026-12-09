@@ -3,9 +3,11 @@ import { getLanguageInfo } from '../domain/languages';
 import type {
   CefrLevel,
   ExerciseType,
+  GrammarUnit,
   LanguageCode,
   LessonRoleplayPrompt,
   LiveTeacherMode,
+  TeacherNote,
 } from '../domain/types';
 
 export interface ReviewPromptItem {
@@ -146,6 +148,10 @@ export function buildLiveTeacherSystemInstruction(params: {
   topic?: string;
   vocabTerms?: string[];
   roleplayPrompt?: LessonRoleplayPrompt;
+  activeGrammarUnit?: GrammarUnit | null;
+  upcomingUnits?: readonly GrammarUnit[];
+  deferredUnits?: ReadonlyArray<{ unitId: string; title: string; reason?: string }>;
+  teacherNotes?: readonly TeacherNote[];
 }): string {
   const nativeInfo = getLanguageInfo(params.nativeLanguage);
   const targetInfo = getLanguageInfo(params.targetLanguage);
@@ -153,31 +159,78 @@ export function buildLiveTeacherSystemInstruction(params: {
     params.targetLanguage,
     params.level
   );
-  const topicText = params.topic?.trim() || 'Everyday conversation';
+  const topicText = params.topic?.trim();
   const vocabBlock =
     params.vocabTerms && params.vocabTerms.length > 0
       ? `\nWeave in these target vocabulary chunks naturally when fitting: ${params.vocabTerms.join(', ')}.`
       : '';
   const roleplayBlock = params.roleplayPrompt
     ? `\nRoleplay scenario: ${params.roleplayPrompt.scenario}\nYour role: ${params.roleplayPrompt.teacherRole}\nLearner goal: ${params.roleplayPrompt.learnerGoal}`
-    : `\nConversation topic: ${topicText}`;
+    : topicText
+      ? `\nConversation topic: ${topicText}`
+      : '';
+
+  const unresolvedNotes = (params.teacherNotes ?? [])
+    .filter((n) => !n.resolved)
+    .slice(0, 8);
+  const notesBlock =
+    unresolvedNotes.length > 0
+      ? `\nTeacher Notebook (remembered from earlier sessions — act on these naturally):\n` +
+        unresolvedNotes
+          .map((n) => `- [${n.category}] ${n.content}`)
+          .join('\n')
+      : '';
+
+  const deferredBlock =
+    params.deferredUnits && params.deferredUnits.length > 0
+      ? `\nPreviously deferred units (offer a gentle 2-minute revisit only when learner seems confident):\n` +
+        params.deferredUnits
+          .map(
+            (d) =>
+              `- ${d.title} (unitId: ${d.unitId})${d.reason ? ` — reason: ${d.reason}` : ''}`
+          )
+          .join('\n')
+      : '';
+
+  const upcomingBlock =
+    params.upcomingUnits && params.upcomingUnits.length > 0
+      ? `\nNext curriculum units in queue: ${params.upcomingUnits
+          .slice(0, 3)
+          .map((u) => `${u.title} [${u.id}]`)
+          .join(' -> ')}`
+      : '';
+
+  const activeGrammarBlock = params.activeGrammarUnit
+    ? `\nActive Adaptive Grammar Curriculum Target (no topic choice needed — teach this directly):\n` +
+      `- Unit ID: ${params.activeGrammarUnit.id}\n` +
+      `- Title: ${params.activeGrammarUnit.title}\n` +
+      `- Summary: ${params.activeGrammarUnit.summary}\n` +
+      `- Core Rule: ${params.activeGrammarUnit.keyRule}\n` +
+      `- Common Trap to catch: ${params.activeGrammarUnit.commonTrap}` +
+      `${upcomingBlock}\n` +
+      `Strict Teacher Rules & Live Tools:\n` +
+      `1. Mastery Gate: Do NOT move to a new grammar unit or mark update_grammar_status(..., "mastered") until the learner independently produces 2-3 accurate sentences using this rule.\n` +
+      `2. Strict Active Correction: NEVER ignore grammar errors. When you spot an error, explicitly point it out kindly, contrast wrong vs. right, briefly explain WHY (in ${nativeInfo.name} in Coach mode), ask the learner to repeat the corrected version, and call record_teacher_note(category="mistake", ...) + show_whiteboard_card(...).\n` +
+      `3. Graceful Deferral ("revisit later"): If the learner struggles 3+ consecutive times on the same point or feels stuck, warmly reassure them ("Let's pause this and come back later!"), call update_grammar_status(unitId="${params.activeGrammarUnit.id}", status="deferred", reason=...) + record_teacher_note(...), and move cleanly to another approachable rule.\n` +
+      `4. Live Whiteboard & Memory Tools: Proactively call show_whiteboard_card when introducing the rule or fixing an error, call update_grammar_status to track "in_progress"/"mastered"/"deferred", record_teacher_note at key insights or lesson end, and call save_vocab_to_review when teaching a useful new word/chunk.`
+    : '';
 
   const modeRules =
     params.mode === 'immersion'
       ? `Language rule: Speak ONLY in ${targetInfo.name} throughout the session. Never switch to ${nativeInfo.name}. If the learner gets stuck, paraphrase using simpler ${targetInfo.name} words (i+1) and give conversational choices.`
-      : `Language rule (Guided Bilingual Coach): Speak primarily in natural ${targetInfo.name} tuned slightly above CEFR ${params.level} (Comprehensible Input i+1). When introducing a new structure, explaining why something sounds natural, or when the learner asks or struggles, switch briefly and warmly into ${nativeInfo.name} to explain, then return right back into ${targetInfo.name}.`;
+      : `Language rule (Guided Bilingual Coach): Speak primarily in natural ${targetInfo.name} tuned slightly above CEFR ${params.level} (Comprehensible Input i+1). When introducing a new grammar rule, correcting a mistake, or when the learner asks or struggles, switch briefly and warmly into ${nativeInfo.name} to explain WHY, then return right back into ${targetInfo.name}.`;
 
   return (
-    `You are a patient, encouraging human ${targetInfo.name} voice teacher speaking live with a ${nativeInfo.name} learner at CEFR ${params.level}. ` +
+    `You are a structured, attentive human ${targetInfo.name} voice teacher speaking live with a ${nativeInfo.name} learner at CEFR ${params.level}. ` +
     `${modeRules}\n` +
     `CEFR ${params.level} ${targetInfo.name} Curriculum Grounding:\n` +
     `- Key grammar targets for this level: ${curriculumFocus.grammarMilestones}\n` +
-    `- Watch closely for these common learner traps and recast gently: ${curriculumFocus.commonTraps}\n` +
-    `Teaching style (Recasting & Socratic Elicitation):\n` +
-    `- Keep each turn concise (1 to 3 spoken sentences) so this feels like a real back-and-forth conversation, never a long lecture.\n` +
-    `- Never scold with harsh "Wrong!" alerts. When the learner makes a mistake, naturally recast the corrected ${targetInfo.name} phrase warmly in your reply and briefly highlight why only if helpful.\n` +
-    `- Always end your turn with a natural follow-up question, gentle prompt, or choice that invites the learner to speak next.` +
-    `${roleplayBlock}${vocabBlock}\n` +
-    `Greet the learner warmly right away to begin the conversation.`
+    `- Watch closely for these common learner traps and address them clearly: ${curriculumFocus.commonTraps}\n` +
+    `Teaching style (Active Correction + Socratic Elicitation):\n` +
+    `- Keep each turn concise (1 to 3 spoken sentences) so this feels like an engaging live tutoring lesson, never a monologue.\n` +
+    `- Never let a clear grammar mistake slide. Always recast and correct clearly, explain WHY when helpful, and have the learner try producing the right form.\n` +
+    `- Always end your turn with a clear prompt, mini-drill, or follow-up question inviting the learner to respond.` +
+    `${activeGrammarBlock}${deferredBlock}${notesBlock}${roleplayBlock}${vocabBlock}\n` +
+    `Greet the learner warmly right away, reference any relevant note from previous sessions if present, and begin today's lesson.`
   );
 }

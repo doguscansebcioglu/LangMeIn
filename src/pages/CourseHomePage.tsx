@@ -19,10 +19,17 @@ import {
   getInProgressLesson,
   getLessonBundle,
   listCoursesForProfile,
+  listGrammarProgressForCourse,
   listItemsForCourse,
   listLessonsForCourse,
+  listTeacherNotesForCourse,
   updateCourseLevel,
 } from '../db/repository';
+import {
+  getGrammarUnitsForCourse,
+  selectNextCurriculumUnit,
+  summarizeLevelProgress,
+} from '../content/grammarCurriculum';
 import { CEFR_LEVELS, getLanguageInfo } from '../domain/languages';
 import {
   getProfileAiProvider,
@@ -30,7 +37,14 @@ import {
   hasActiveApiKey,
   hasGeminiVoiceKey,
 } from '../domain/aiConfig';
-import type { CefrLevel, Course, Lesson, VocabItem } from '../domain/types';
+import type {
+  CefrLevel,
+  Course,
+  GrammarProgress,
+  Lesson,
+  TeacherNote,
+  VocabItem,
+} from '../domain/types';
 
 export function CourseHomePage() {
   const { courseId } = useParams<{ courseId: string }>();
@@ -45,6 +59,8 @@ export function CourseHomePage() {
     totalCount: number;
   } | null>(null);
   const [lessons, setLessons] = useState<Lesson[]>([]);
+  const [grammarProgress, setGrammarProgress] = useState<GrammarProgress[]>([]);
+  const [teacherNotes, setTeacherNotes] = useState<TeacherNote[]>([]);
   const [items, setItems] = useState<VocabItem[]>([]);
   const [dueCount, setDueCount] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -67,13 +83,21 @@ export function CourseHomePage() {
         return;
       }
 
-      const [pendingLesson, courseLessons, courseItems, dueItems] =
-        await Promise.all([
-          getInProgressLesson(db, currentCourse.id),
-          listLessonsForCourse(db, currentCourse.id),
-          listItemsForCourse(db, currentCourse.id),
-          getDueItemsForCourse(db, currentCourse.id, Date.now(), 100),
-        ]);
+      const [
+        pendingLesson,
+        courseLessons,
+        courseItems,
+        dueItems,
+        gp,
+        tn,
+      ] = await Promise.all([
+        getInProgressLesson(db, currentCourse.id),
+        listLessonsForCourse(db, currentCourse.id),
+        listItemsForCourse(db, currentCourse.id),
+        getDueItemsForCourse(db, currentCourse.id, Date.now(), 100),
+        listGrammarProgressForCourse(db, currentCourse.id),
+        listTeacherNotesForCourse(db, currentCourse.id),
+      ]);
 
       let pendingDetail: {
         lesson: Lesson;
@@ -95,6 +119,8 @@ export function CourseHomePage() {
       setCourse(currentCourse);
       setInProgress(pendingDetail);
       setLessons(courseLessons);
+      setGrammarProgress(gp);
+      setTeacherNotes(tn);
       setItems(courseItems);
       setDueCount(dueItems.length);
     } catch (err) {
@@ -142,6 +168,13 @@ export function CourseHomePage() {
   const hasVoiceKey = hasGeminiVoiceKey(activeProfile);
   const canGenerate = hasApiKey && isOnline;
   const now = Date.now();
+  const levelUnits = getGrammarUnitsForCourse(
+    course.targetLanguage,
+    course.level
+  );
+  const grammarSummary = summarizeLevelProgress(levelUnits, grammarProgress);
+  const nextGrammarUnit = selectNextCurriculumUnit(levelUnits, grammarProgress);
+  const activeNotesCount = teacherNotes.filter((n) => !n.resolved).length;
 
   function formatStageLabel(lesson: Lesson): string {
     if (lesson.status === 'completed' || lesson.stage === 'completed') {
@@ -324,12 +357,24 @@ export function CourseHomePage() {
           <div>
             <div className="flex items-center gap-2 text-violet-700 font-semibold">
               <Mic className="w-5 h-5" />
-              <span>Live AI Teacher</span>
+              <span>Live AI Teacher ({course.level})</span>
             </div>
             <p className="text-sm text-slate-600 mt-1.5">
-              Real-time voice conversation in {langInfo.name} — choose Bilingual
-              Coach or Full Immersion mode.
+              Adaptive grammar lessons without choosing a topic — remembers
+              your notes and guides mastery step by step.
             </p>
+            <div className="mt-2 rounded-xl bg-violet-50 border border-violet-100 px-3 py-2 text-xs text-violet-950 space-y-0.5">
+              {nextGrammarUnit && (
+                <div>
+                  <strong>Next:</strong> {nextGrammarUnit.title}
+                </div>
+              )}
+              <div className="text-violet-700">
+                {grammarSummary.masteredCount}/{grammarSummary.totalCount} units
+                mastered
+                {activeNotesCount > 0 ? ` · ${activeNotesCount} notes` : ''}
+              </div>
+            </div>
           </div>
 
           {hasVoiceKey && isOnline ? (

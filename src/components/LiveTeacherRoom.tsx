@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
+  BookmarkPlus,
+  CheckCircle2,
+  ClipboardList,
   KeyRound,
   Mic,
   MicOff,
@@ -9,19 +12,32 @@ import {
   Send,
   Volume2,
   WifiOff,
+  XCircle,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useApp } from '../context/AppContext';
+import {
+  addTeacherNote,
+  saveLiveVocabItem,
+  upsertGrammarProgress,
+} from '../db/repository';
 import { GEMINI_LIVE_MODEL } from '../domain/aiConfig';
 import { getLanguageInfo } from '../domain/languages';
 import type {
   CefrLevel,
+  GrammarUnit,
+  GrammarUnitStatus,
   LanguageCode,
   LessonRoleplayPrompt,
   LiveTeacherMode,
+  TeacherNote,
+  TeacherNoteCategory,
+  WhiteboardCard,
 } from '../domain/types';
 import {
   connectLiveTeacher,
   type LiveTeacherConnection,
+  type LiveToolCallRequest,
 } from '../services/geminiLiveClient';
 import {
   PcmStreamPlayer,
@@ -46,9 +62,15 @@ export interface LiveTeacherRoomProps {
   level: CefrLevel;
   mode: LiveTeacherMode;
   onModeChange?: (mode: LiveTeacherMode) => void;
+  courseId?: string;
   topic?: string;
   vocabTerms?: string[];
   roleplayPrompt?: LessonRoleplayPrompt;
+  activeGrammarUnit?: GrammarUnit | null;
+  upcomingUnits?: readonly GrammarUnit[];
+  deferredUnits?: ReadonlyArray<{ unitId: string; title: string; reason?: string }>;
+  teacherNotes?: readonly TeacherNote[];
+  onCurriculumDataChanged?: () => void;
 }
 
 function appendOrUpdateTranscript(
@@ -87,10 +109,17 @@ export function LiveTeacherRoom({
   level,
   mode,
   onModeChange,
+  courseId,
   topic,
   vocabTerms,
   roleplayPrompt,
+  activeGrammarUnit,
+  upcomingUnits,
+  deferredUnits,
+  teacherNotes,
+  onCurriculumDataChanged,
 }: LiveTeacherRoomProps) {
+  const { db } = useApp();
   const nativeInfo = getLanguageInfo(nativeLanguage);
   const targetInfo = getLanguageInfo(targetLanguage);
 
@@ -99,6 +128,11 @@ export function LiveTeacherRoom({
   >('idle');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [transcript, setTranscript] = useState<TranscriptMessage[]>([]);
+  const [whiteboardCards, setWhiteboardCards] = useState<WhiteboardCard[]>([]);
+  const [savedVocabBadges, setSavedVocabBadges] = useState<
+    Array<{ id: string; term: string; translation: string }>
+  >([]);
+  const [unitStatusNotice, setUnitStatusNotice] = useState<string | null>(null);
   const [textInput, setTextInput] = useState('');
   const [micActive, setMicActive] = useState(false);
   const [micWarning, setMicWarning] = useState<string | null>(null);
@@ -149,10 +183,123 @@ export function LiveTeacherRoom({
     };
   }, []);
 
+  async function handleLiveToolCall(
+    call: LiveToolCallRequest
+  ): Promise<Record<string, unknown>> {
+    const args = call.args;
+    if (call.name === 'show_whiteboard_card') {
+      const title = String(args.title ?? 'Grammar Note').trim();
+      const explanation = String(args.explanation ?? '').trim();
+      const correctExample = String(args.correctExample ?? '').trim();
+      const incorrectExample = args.incorrectExample
+        ? String(args.incorrectExample).trim()
+        : undefined;
+      if (title && correctExample) {
+        setWhiteboardCards((prev) => [
+          {
+            id: `wb-${call.id}-${Date.now()}`,
+            title,
+            explanation,
+            correctExample,
+            ...(incorrectExample ? { incorrectExample } : {}),
+            createdAt: Date.now(),
+          },
+          ...prev,
+        ]);
+      }
+      return { ok: true, displayed: true };
+    }
+
+    if (call.name === 'update_grammar_status' && courseId) {
+      const unitId = String(args.unitId ?? activeGrammarUnit?.id ?? '').trim();
+      const rawStatus = String(args.status ?? 'in_progress').trim();
+      const validStatuses: GrammarUnitStatus[] = [
+        'in_progress',
+        'mastered',
+        'deferred',
+      ];
+      const nextStatus: GrammarUnitStatus = validStatuses.includes(
+        rawStatus as GrammarUnitStatus
+      )
+        ? (rawStatus as GrammarUnitStatus)
+        : 'in_progress';
+      const reason = args.reason ? String(args.reason).trim() : undefined;
+      if (unitId) {
+        await upsertGrammarProgress(db, {
+          courseId,
+          unitId,
+          level,
+          status: nextStatus,
+          reason,
+        });
+        setUnitStatusNotice(
+          nextStatus === 'mastered'
+            ? `Unit marked mastered: ${unitId}`
+            : nextStatus === 'deferred'
+              ? `Saved to revisit later (${unitId})`
+              : `Practicing ${unitId}`
+        );
+        onCurriculumDataChanged?.();
+      }
+      return { ok: true, unitId, status: nextStatus };
+    }
+
+    if (call.name === 'record_teacher_note' && courseId) {
+      const rawCat = String(args.category ?? 'session_summary').trim();
+      const validCategories: TeacherNoteCategory[] = [
+        'mistake',
+        'strength',
+        'preference',
+        'session_summary',
+      ];
+      const category: TeacherNoteCategory = validCategories.includes(
+        rawCat as TeacherNoteCategory
+      )
+        ? (rawCat as TeacherNoteCategory)
+        : 'session_summary';
+      const note = String(args.note ?? '').trim();
+      const unitId = args.unitId ? String(args.unitId).trim() : undefined;
+      if (note) {
+        await addTeacherNote(db, {
+          courseId,
+          category,
+          content: note,
+          unitId,
+        });
+        onCurriculumDataChanged?.();
+      }
+      return { ok: true, saved: true };
+    }
+
+    if (call.name === 'save_vocab_to_review' && courseId) {
+      const term = String(args.term ?? '').trim();
+      const translation = String(args.translation ?? '').trim();
+      const example = String(args.example ?? term).trim();
+      if (term && translation) {
+        const saved = await saveLiveVocabItem(db, courseId, {
+          term,
+          translation,
+          example,
+        });
+        setSavedVocabBadges((prev) => [
+          { id: saved.id, term: saved.term, translation: saved.translation },
+          ...prev,
+        ]);
+        onCurriculumDataChanged?.();
+      }
+      return { ok: true, addedToReview: true };
+    }
+
+    return { ok: true };
+  }
+
   async function handleStartSession() {
     if (!geminiApiKey || !isOnline) return;
     disconnectSession();
     setTranscript([]);
+    setWhiteboardCards([]);
+    setSavedVocabBadges([]);
+    setUnitStatusNotice(null);
     setErrorMessage(null);
     setMicWarning(
       canCaptureMic
@@ -178,6 +325,10 @@ export function LiveTeacherRoom({
         topic,
         vocabTerms,
         roleplayPrompt,
+        activeGrammarUnit,
+        upcomingUnits,
+        deferredUnits,
+        teacherNotes,
       });
 
       const conn = await connectLiveTeacher(
@@ -185,6 +336,7 @@ export function LiveTeacherRoom({
           apiKey: geminiApiKey,
           systemInstruction,
           voiceName: ttsVoice,
+          enableTools: true,
         },
         {
           onOpen: () => {
@@ -211,6 +363,7 @@ export function LiveTeacherRoom({
               prev.map((m) => (m.streaming ? { ...m, streaming: false } : m))
             );
           },
+          onToolCall: handleLiveToolCall,
           onError: (msg) => {
             setStatus('error');
             setErrorMessage(msg);
@@ -327,236 +480,351 @@ export function LiveTeacherRoom({
         </div>
         <p className="text-sm text-amber-800">
           Real-time voice conversation needs an internet connection. Offline
-          reviews and Stage 1–2 notes work anytime offline.
+          reviews, Cheat Sheets, and Study Guides work anytime offline.
         </p>
       </div>
     );
   }
 
+  const showWhiteboardColumn =
+    Boolean(activeGrammarUnit) ||
+    whiteboardCards.length > 0 ||
+    savedVocabBadges.length > 0;
+
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-            <Volume2 className="w-4 h-4 text-indigo-600" />
-            <span>
-              Live {targetInfo.name} AI Teacher · {level}
-            </span>
-          </div>
-          {roleplayPrompt ? (
-            <p className="text-xs text-slate-600 mt-0.5">
-              <strong>Scenario:</strong> {roleplayPrompt.scenario} (You:{' '}
-              {roleplayPrompt.learnerGoal})
-            </p>
-          ) : topic ? (
-            <p className="text-xs text-slate-600 mt-0.5">Topic: {topic}</p>
-          ) : null}
-        </div>
-        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-600">
-          {GEMINI_LIVE_MODEL}
-        </span>
-      </div>
-
-      {/* Mode toggle */}
-      <div className="grid sm:grid-cols-2 gap-2.5">
-        <button
-          type="button"
-          aria-pressed={mode === 'coach'}
-          disabled={status === 'connecting' || status === 'connected'}
-          onClick={() => onModeChange?.('coach')}
-          className={`rounded-xl border p-3 text-left transition disabled:opacity-60 ${
-            mode === 'coach'
-              ? 'border-indigo-600 bg-indigo-50 ring-2 ring-indigo-200'
-              : 'border-slate-200 bg-white hover:border-slate-300'
-          }`}
-        >
-          <div className="text-sm font-semibold text-slate-900">
-            Guided Bilingual Coach
-          </div>
-          <div className="text-xs text-slate-600 mt-0.5">
-            Speaks {targetInfo.name}, gently recasts mistakes, and explains in{' '}
-            {nativeInfo.name} when asked.
-          </div>
-        </button>
-
-        <button
-          type="button"
-          aria-pressed={mode === 'immersion'}
-          disabled={status === 'connecting' || status === 'connected'}
-          onClick={() => onModeChange?.('immersion')}
-          className={`rounded-xl border p-3 text-left transition disabled:opacity-60 ${
-            mode === 'immersion'
-              ? 'border-indigo-600 bg-indigo-50 ring-2 ring-indigo-200'
-              : 'border-slate-200 bg-white hover:border-slate-300'
-          }`}
-        >
-          <div className="text-sm font-semibold text-slate-900">
-            Full Immersion Roleplay
-          </div>
-          <div className="text-xs text-slate-600 mt-0.5">
-            100% {targetInfo.name} conversation tailored to your {level}{' '}
-            level.
-          </div>
-        </button>
-      </div>
-
-      {status === 'idle' || status === 'closed' || status === 'error' ? (
-        <div className="space-y-3">
-          {errorMessage && (
-            <div
-              role="alert"
-              className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-sm text-rose-800 flex items-center justify-between gap-2"
-            >
-              <span>{errorMessage}</span>
+    <div
+      className={
+        showWhiteboardColumn
+          ? 'grid lg:grid-cols-5 gap-4 items-start'
+          : 'space-y-4'
+      }
+    >
+      {/* Conversation Column */}
+      <div
+        className={`bg-white rounded-2xl border border-slate-200 p-5 space-y-4 ${
+          showWhiteboardColumn ? 'lg:col-span-3' : ''
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+              <Volume2 className="w-4 h-4 text-indigo-600" />
+              <span>
+                Live {targetInfo.name} AI Teacher · {level}
+              </span>
             </div>
-          )}
+            {roleplayPrompt ? (
+              <p className="text-xs text-slate-600 mt-0.5">
+                <strong>Scenario:</strong> {roleplayPrompt.scenario} (You:{' '}
+                {roleplayPrompt.learnerGoal})
+              </p>
+            ) : activeGrammarUnit ? (
+              <p className="text-xs text-indigo-700 mt-0.5 font-medium">
+                Active Goal: {activeGrammarUnit.title}
+              </p>
+            ) : topic ? (
+              <p className="text-xs text-slate-600 mt-0.5">Topic: {topic}</p>
+            ) : null}
+          </div>
+          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-600">
+            {GEMINI_LIVE_MODEL}
+          </span>
+        </div>
+
+        {/* Mode toggle */}
+        <div className="grid sm:grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            aria-pressed={mode === 'coach'}
+            disabled={status === 'connecting' || status === 'connected'}
+            onClick={() => onModeChange?.('coach')}
+            className={`rounded-xl border p-3 text-left transition disabled:opacity-60 ${
+              mode === 'coach'
+                ? 'border-indigo-600 bg-indigo-50 ring-2 ring-indigo-200'
+                : 'border-slate-200 bg-white hover:border-slate-300'
+            }`}
+          >
+            <div className="text-sm font-semibold text-slate-900">
+              Guided Bilingual Coach
+            </div>
+            <div className="text-xs text-slate-600 mt-0.5">
+              Speaks {targetInfo.name}, corrects mistakes, and explains why in{' '}
+              {nativeInfo.name}.
+            </div>
+          </button>
 
           <button
             type="button"
-            onClick={() => void handleStartSession()}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white hover:bg-indigo-700"
+            aria-pressed={mode === 'immersion'}
+            disabled={status === 'connecting' || status === 'connected'}
+            onClick={() => onModeChange?.('immersion')}
+            className={`rounded-xl border p-3 text-left transition disabled:opacity-60 ${
+              mode === 'immersion'
+                ? 'border-indigo-600 bg-indigo-50 ring-2 ring-indigo-200'
+                : 'border-slate-200 bg-white hover:border-slate-300'
+            }`}
           >
-            {status === 'error' || status === 'closed' ? (
-              <>
-                <RefreshCw className="w-4 h-4" />
-                <span>Reconnect Live Teacher</span>
-              </>
-            ) : (
-              <>
-                <Mic className="w-4 h-4" />
-                <span>Start Live Teacher</span>
-              </>
-            )}
+            <div className="text-sm font-semibold text-slate-900">
+              Full Immersion Roleplay
+            </div>
+            <div className="text-xs text-slate-600 mt-0.5">
+              100% {targetInfo.name} conversation tailored to your {level}{' '}
+              level.
+            </div>
           </button>
         </div>
-      ) : (
-        <div className="space-y-3">
-          {micWarning && (
-            <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900 flex items-start gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{micWarning}</span>
-            </div>
-          )}
 
-          <div className="flex flex-wrap items-center gap-2">
+        {status === 'idle' || status === 'closed' || status === 'error' ? (
+          <div className="space-y-3">
+            {errorMessage && (
+              <div
+                role="alert"
+                className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-sm text-rose-800 flex items-center justify-between gap-2"
+              >
+                <span>{errorMessage}</span>
+              </div>
+            )}
+
             <button
               type="button"
-              onClick={() => void handleToggleMic()}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
-                micActive
-                  ? 'bg-rose-600 text-white hover:bg-rose-700'
-                  : 'bg-emerald-600 text-white hover:bg-emerald-700'
-              }`}
+              onClick={() => void handleStartSession()}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white hover:bg-indigo-700"
             >
-              {micActive ? (
+              {status === 'error' || status === 'closed' ? (
                 <>
-                  <MicOff className="w-4 h-4" />
-                  <span>Stop Mic</span>
+                  <RefreshCw className="w-4 h-4" />
+                  <span>Reconnect Live Teacher</span>
                 </>
               ) : (
                 <>
                   <Mic className="w-4 h-4" />
-                  <span>Speak with Mic</span>
+                  <span>Start Live Teacher</span>
                 </>
               )}
             </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                disconnectSession();
-                setStatus('closed');
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-            >
-              <PhoneOff className="w-4 h-4" />
-              <span>End Call</span>
-            </button>
-
-            <span className="text-xs text-slate-500 ml-auto">
-              {status === 'connecting' ? 'Connecting...' : 'Live'}
-            </span>
           </div>
+        ) : (
+          <div className="space-y-3">
+            {micWarning && (
+              <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{micWarning}</span>
+              </div>
+            )}
 
-          {/* Quick pedagogy prompts */}
-          <div className="flex flex-wrap gap-1.5">
-            <button
-              type="button"
-              onClick={() => handleSendText('Please repeat that more slowly.')}
-              className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-            >
-              Repeat slower
-            </button>
-            {mode === 'coach' && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleToggleMic()}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
+                  micActive
+                    ? 'bg-rose-600 text-white hover:bg-rose-700'
+                    : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                }`}
+              >
+                {micActive ? (
+                  <>
+                    <MicOff className="w-4 h-4" />
+                    <span>Stop Mic</span>
+                  </>
+                ) : (
+                  <>
+                    <Mic className="w-4 h-4" />
+                    <span>Speak with Mic</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  disconnectSession();
+                  setStatus('closed');
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                <PhoneOff className="w-4 h-4" />
+                <span>End Call</span>
+              </button>
+
+              <span className="text-xs text-slate-500 ml-auto">
+                {status === 'connecting' ? 'Connecting...' : 'Live'}
+              </span>
+            </div>
+
+            {/* Quick pedagogy prompts */}
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => handleSendText('Please repeat that more slowly.')}
+                className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+              >
+                Repeat slower
+              </button>
+              {mode === 'coach' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleSendText(
+                      `Please explain that briefly in ${nativeInfo.name}.`
+                    )
+                  }
+                  className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                >
+                  Explain in {nativeInfo.name}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() =>
-                  handleSendText(`Please explain that briefly in ${nativeInfo.name}.`)
+                  handleSendText('Let us revisit this topic later and switch to an easier step.')
                 }
                 className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
               >
-                Explain in {nativeInfo.name}
+                Revisit later
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => handleSendText('Please give me a hint on how to reply.')}
-              className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-            >
-              Give me a hint
-            </button>
-          </div>
+            </div>
 
-          {/* Transcript */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 max-h-72 overflow-y-auto space-y-2">
-            {transcript.length === 0 ? (
-              <p className="text-xs text-slate-500 text-center py-4">
-                Your live conversation transcript will appear here. Say hello or
-                type a message below!
-              </p>
-            ) : (
-              transcript.map((msg) => (
-                <div
-                  key={msg.id}
-                  className={`flex ${
-                    msg.role === 'learner' ? 'justify-end' : 'justify-start'
-                  }`}
-                >
+            {/* Transcript */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 max-h-72 overflow-y-auto space-y-2">
+              {transcript.length === 0 ? (
+                <p className="text-xs text-slate-500 text-center py-4">
+                  Your live conversation transcript will appear here. Say hello
+                  or type a message below!
+                </p>
+              ) : (
+                transcript.map((msg) => (
                   <div
-                    className={`max-w-[85%] rounded-xl px-3 py-2 text-sm ${
-                      msg.role === 'learner'
-                        ? 'bg-indigo-600 text-white'
-                        : 'bg-white border border-slate-200 text-slate-900'
+                    key={msg.id}
+                    className={`flex ${
+                      msg.role === 'learner' ? 'justify-end' : 'justify-start'
                     }`}
                   >
-                    {msg.text}
+                    <div
+                      className={`max-w-[85%] rounded-xl px-3 py-2 text-sm ${
+                        msg.role === 'learner'
+                          ? 'bg-indigo-600 text-white'
+                          : 'bg-white border border-slate-200 text-slate-900'
+                      }`}
+                    >
+                      {msg.text}
+                    </div>
                   </div>
-                </div>
-              ))
+                ))
+              )}
+            </div>
+
+            {/* Text hybrid fallback */}
+            <form onSubmit={handleFormSubmit} className="flex gap-2">
+              <input
+                type="text"
+                aria-label="Reply to teacher"
+                value={textInput}
+                onChange={(e) => setTextInput(e.target.value)}
+                placeholder={`Type in ${targetInfo.name}${mode === 'coach' ? ` or ${nativeInfo.name}` : ''}...`}
+                className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <button
+                type="submit"
+                aria-label="Send"
+                disabled={!textInput.trim()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-40"
+              >
+                <Send className="w-4 h-4" />
+                <span>Send</span>
+              </button>
+            </form>
+          </div>
+        )}
+      </div>
+
+      {/* Side-by-side Teacher Whiteboard Card */}
+      {showWhiteboardColumn && (
+        <aside
+          aria-label="Teacher Whiteboard"
+          className="lg:col-span-2 bg-slate-900 text-slate-100 rounded-2xl border border-slate-800 p-4 space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-emerald-400">
+              <ClipboardList className="w-4 h-4" />
+              <span>Teacher Whiteboard</span>
+            </div>
+            {unitStatusNotice && (
+              <span className="rounded-full bg-emerald-950 text-emerald-300 border border-emerald-800 px-2 py-0.5 text-[10px] font-medium">
+                {unitStatusNotice}
+              </span>
             )}
           </div>
 
-          {/* Text hybrid fallback / silent reply */}
-          <form onSubmit={handleFormSubmit} className="flex gap-2">
-            <input
-              type="text"
-              aria-label="Reply to teacher"
-              value={textInput}
-              onChange={(e) => setTextInput(e.target.value)}
-              placeholder={`Type in ${targetInfo.name}${mode === 'coach' ? ` or ${nativeInfo.name}` : ''}...`}
-              className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            />
-            <button
-              type="submit"
-              aria-label="Send"
-              disabled={!textInput.trim()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-40"
-            >
-              <Send className="w-4 h-4" />
-              <span>Send</span>
-            </button>
-          </form>
-        </div>
+          {activeGrammarUnit && (
+            <div className="rounded-xl bg-slate-800/80 border border-slate-700 p-3 space-y-1.5">
+              <div className="text-[11px] font-bold uppercase tracking-wide text-indigo-300">
+                Current Grammar Target ({activeGrammarUnit.level})
+              </div>
+              <div className="text-sm font-semibold text-white">
+                {activeGrammarUnit.title}
+              </div>
+              <p className="text-xs text-slate-300">
+                <strong>Rule:</strong> {activeGrammarUnit.keyRule}
+              </p>
+              <p className="text-xs text-amber-300/90">
+                <strong>Watch out:</strong> {activeGrammarUnit.commonTrap}
+              </p>
+            </div>
+          )}
+
+          {whiteboardCards.length === 0 ? (
+            <p className="text-xs text-slate-400 py-2">
+              Live grammar explanations, corrections, and examples written by
+              your AI teacher appear here during the call.
+            </p>
+          ) : (
+            <div className="space-y-2.5 max-h-80 overflow-y-auto">
+              {whiteboardCards.map((card) => (
+                <div
+                  key={card.id}
+                  className="rounded-xl bg-slate-800 border border-slate-700 p-3 space-y-1.5"
+                >
+                  <div className="text-xs font-bold text-white">
+                    {card.title}
+                  </div>
+                  <p className="text-xs text-slate-300">{card.explanation}</p>
+                  {card.incorrectExample && (
+                    <div className="flex items-center gap-1.5 text-xs text-rose-300">
+                      <XCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span className="line-through">
+                        {card.incorrectExample}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex items-center gap-1.5 text-xs text-emerald-300 font-medium">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>{card.correctExample}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {savedVocabBadges.length > 0 && (
+            <div className="pt-2 border-t border-slate-800 space-y-1.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 flex items-center gap-1">
+                <BookmarkPlus className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Added to Review Deck</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {savedVocabBadges.map((v) => (
+                  <span
+                    key={v.id}
+                    className="rounded-lg bg-slate-800 border border-slate-700 px-2 py-1 text-[11px] text-slate-200"
+                  >
+                    <strong>{v.term}</strong> · {v.translation}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </aside>
       )}
     </div>
   );
