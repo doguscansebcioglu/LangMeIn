@@ -17,10 +17,19 @@ import {
   updateProfileAiSettings,
 } from '../db/repository';
 import {
+  DEFAULT_GEMINI_MODEL,
   DEFAULT_OPENROUTER_MODEL,
+  DEFAULT_TTS_VOICE,
+  GEMINI_LIVE_MODEL,
+  GEMINI_PRESET_MODELS,
+  GEMINI_TTS_MODEL,
   OPENROUTER_PRESET_MODELS,
+  TTS_VOICE_PRESETS,
   getProfileAiProvider,
+  getProfileGeminiModel,
   getProfileOpenRouterModel,
+  getProfileTtsVoice,
+  isProfileTtsEnabled,
 } from '../domain/aiConfig';
 import { LANGUAGES, getLanguageInfo } from '../domain/languages';
 import type { AiProvider, LanguageCode } from '../domain/types';
@@ -40,6 +49,10 @@ export function SettingsPage() {
   const navigate = useNavigate();
 
   const [apiKeyInput, setApiKeyInput] = useState('');
+  const [geminiModelInput, setGeminiModelInput] = useState(
+    DEFAULT_GEMINI_MODEL
+  );
+  const [geminiVoiceKeyInput, setGeminiVoiceKeyInput] = useState('');
   const [openRouterModelInput, setOpenRouterModelInput] = useState(
     DEFAULT_OPENROUTER_MODEL
   );
@@ -66,14 +79,19 @@ export function SettingsPage() {
   }, []);
 
   const activeProfileId = activeProfile?.id;
+  const activeSavedGeminiModel = activeProfile?.geminiModel;
   const activeSavedModel = activeProfile?.openRouterModel;
   useEffect(() => {
     if (activeProfileId) {
+      setGeminiModelInput(
+        activeSavedGeminiModel?.trim() || DEFAULT_GEMINI_MODEL
+      );
       setOpenRouterModelInput(
         activeSavedModel?.trim() || DEFAULT_OPENROUTER_MODEL
       );
+      setGeminiVoiceKeyInput('');
     }
-  }, [activeProfileId, activeSavedModel]);
+  }, [activeProfileId, activeSavedGeminiModel, activeSavedModel]);
 
   if (!activeProfile) {
     return (
@@ -96,11 +114,18 @@ export function SettingsPage() {
     activeProvider === 'openrouter'
       ? (profile.openRouterApiKey ?? null)
       : profile.apiKey;
+  const matchedGeminiPreset = GEMINI_PRESET_MODELS.some(
+    (m) => m.id === geminiModelInput.trim()
+  )
+    ? geminiModelInput.trim()
+    : '__custom__';
   const matchedPreset = OPENROUTER_PRESET_MODELS.some(
     (m) => m.id === openRouterModelInput.trim()
   )
     ? openRouterModelInput.trim()
     : '__custom__';
+  const ttsEnabled = isProfileTtsEnabled(profile);
+  const ttsVoice = getProfileTtsVoice(profile);
 
   async function handleSwitchProvider(nextProvider: AiProvider) {
     if (nextProvider === activeProvider) return;
@@ -115,6 +140,70 @@ export function SettingsPage() {
     } catch (err) {
       setStorageError(
         err instanceof Error ? err.message : 'Could not switch AI provider.'
+      );
+    }
+  }
+
+  async function handleSaveGeminiModel() {
+    const resolvedModel = geminiModelInput.trim() || DEFAULT_GEMINI_MODEL;
+    setGeminiModelInput(resolvedModel);
+    try {
+      await updateProfileAiSettings(db, profile.id, {
+        geminiModel: resolvedModel,
+      });
+      await refreshProfiles(profile.id);
+      setKeyStatus({
+        kind: 'success',
+        message: `Gemini model saved: ${resolvedModel}`,
+      });
+    } catch (err) {
+      setStorageError(
+        err instanceof Error ? err.message : 'Could not save Gemini model.'
+      );
+    }
+  }
+
+  async function handleSaveHybridVoiceKey() {
+    const trimmed = geminiVoiceKeyInput.trim();
+    try {
+      await updateProfileAiSettings(db, profile.id, {
+        apiKey: trimmed || null,
+      });
+      await refreshProfiles(profile.id);
+      setGeminiVoiceKeyInput('');
+      setKeyStatus({
+        kind: 'success',
+        message: trimmed
+          ? 'Gemini voice & audio key saved on this device.'
+          : 'Gemini voice key cleared.',
+      });
+    } catch (err) {
+      setStorageError(
+        err instanceof Error ? err.message : 'Could not save Gemini voice key.'
+      );
+    }
+  }
+
+  async function handleToggleTts(enabled: boolean) {
+    try {
+      await updateProfileAiSettings(db, profile.id, { ttsEnabled: enabled });
+      await refreshProfiles(profile.id);
+    } catch (err) {
+      setStorageError(
+        err instanceof Error ? err.message : 'Could not update audio setting.'
+      );
+    }
+  }
+
+  async function handleChangeTtsVoice(voice: string) {
+    try {
+      await updateProfileAiSettings(db, profile.id, {
+        ttsVoice: voice || DEFAULT_TTS_VOICE,
+      });
+      await refreshProfiles(profile.id);
+    } catch (err) {
+      setStorageError(
+        err instanceof Error ? err.message : 'Could not update teacher voice.'
       );
     }
   }
@@ -146,7 +235,9 @@ export function SettingsPage() {
     validationAbortRef.current = controller;
 
     const resolvedModel =
-      openRouterModelInput.trim() || getProfileOpenRouterModel(profile);
+      activeProvider === 'openrouter'
+        ? openRouterModelInput.trim() || getProfileOpenRouterModel(profile)
+        : geminiModelInput.trim() || getProfileGeminiModel(profile);
     const service = getAiServiceForProvider(activeProvider, resolvedModel);
 
     setValidatingKey(true);
@@ -382,7 +473,7 @@ export function SettingsPage() {
               Google Gemini
             </div>
             <div className="text-xs text-slate-500">
-              Uses <code>gemini-3.8-flash</code>
+              Uses <code>{getProfileGeminiModel(profile)}</code>
             </div>
           </button>
 
@@ -406,24 +497,91 @@ export function SettingsPage() {
         </div>
 
         {activeProvider === 'gemini' ? (
-          <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-700 space-y-1">
-            <p className="font-medium text-slate-900">
-              How to get a free Gemini key:
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-700 space-y-3">
+            <div className="space-y-1">
+              <p className="font-medium text-slate-900">
+                How to get a free Gemini key:
+              </p>
+              <p>
+                1. Open{' '}
+                <a
+                  href="https://aistudio.google.com/apikey"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-indigo-600 underline inline-flex items-center gap-0.5"
+                >
+                  Google AI Studio
+                  <ExternalLink className="w-3 h-3" />
+                </a>{' '}
+                and sign in with your Google account.
+              </p>
+              <p>2. Click &ldquo;Create API key&rdquo; and paste it below.</p>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-2.5">
+              <div>
+                <label
+                  htmlFor="gemini-model-preset"
+                  className="block text-xs font-medium text-slate-700 mb-1"
+                >
+                  Gemini lesson model (Free Tier)
+                </label>
+                <select
+                  id="gemini-model-preset"
+                  aria-label="Gemini lesson model"
+                  value={matchedGeminiPreset}
+                  onChange={(e) => {
+                    if (e.target.value !== '__custom__') {
+                      setGeminiModelInput(e.target.value);
+                    }
+                  }}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                  disabled={validatingKey}
+                >
+                  {GEMINI_PRESET_MODELS.map((preset) => (
+                    <option key={preset.id} value={preset.id}>
+                      {preset.label}
+                    </option>
+                  ))}
+                  <option value="__custom__">Custom Gemini model ID</option>
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="gemini-model-id"
+                  className="block text-xs font-medium text-slate-700 mb-1"
+                >
+                  Gemini model ID
+                </label>
+                <div className="flex gap-1.5">
+                  <input
+                    id="gemini-model-id"
+                    aria-label="Gemini model ID"
+                    type="text"
+                    value={geminiModelInput}
+                    onChange={(e) => setGeminiModelInput(e.target.value)}
+                    placeholder={DEFAULT_GEMINI_MODEL}
+                    className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                    disabled={validatingKey}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveGeminiModel()}
+                    disabled={validatingKey}
+                    className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                  >
+                    Save Gemini model
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <p className="text-[11px] text-slate-500">
+              Live AI Teacher automatically uses{' '}
+              <code>{GEMINI_LIVE_MODEL}</code> (Free Tier) for real-time voice
+              sessions.
             </p>
-            <p>
-              1. Open{' '}
-              <a
-                href="https://aistudio.google.com/apikey"
-                target="_blank"
-                rel="noreferrer"
-                className="text-indigo-600 underline inline-flex items-center gap-0.5"
-              >
-                Google AI Studio
-                <ExternalLink className="w-3 h-3" />
-              </a>{' '}
-              and sign in with your Google account.
-            </p>
-            <p>2. Click &ldquo;Create API key&rdquo; and paste it below.</p>
           </div>
         ) : (
           <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-700 space-y-3">
@@ -508,6 +666,36 @@ export function SettingsPage() {
                 </div>
               </div>
             </div>
+
+            <div className="pt-2 border-t border-slate-200 space-y-1.5">
+              <label
+                htmlFor="hybrid-gemini-voice-key"
+                className="block text-xs font-medium text-slate-700"
+              >
+                Optional Gemini Voice &amp; Audio key (for Live AI Teacher &amp; HD TTS)
+              </label>
+              <div className="flex gap-1.5">
+                <input
+                  id="hybrid-gemini-voice-key"
+                  type="password"
+                  value={geminiVoiceKeyInput}
+                  onChange={(e) => setGeminiVoiceKeyInput(e.target.value)}
+                  placeholder={
+                    profile.apiKey
+                      ? 'Gemini voice key saved (enter to replace)'
+                      : 'Paste a free Gemini key for voice'
+                  }
+                  className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleSaveHybridVoiceKey()}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                >
+                  Save voice key
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
@@ -587,6 +775,46 @@ export function SettingsPage() {
             )}
           </div>
         </form>
+
+        <div className="pt-4 border-t border-slate-200 grid sm:grid-cols-2 gap-3 items-center">
+          <label className="flex items-start gap-2.5 text-sm text-slate-800 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={ttsEnabled}
+              onChange={(e) => void handleToggleTts(e.target.checked)}
+              className="mt-1 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+            />
+            <span>
+              <span className="font-medium block">
+                Use Gemini HD Voice ({GEMINI_TTS_MODEL})
+              </span>
+              <span className="text-xs text-slate-500">
+                Caches WAV audio locally; falls back to browser speech offline.
+              </span>
+            </span>
+          </label>
+
+          <div>
+            <label
+              htmlFor="tts-voice-select"
+              className="block text-xs font-medium text-slate-700 mb-1"
+            >
+              Teacher voice
+            </label>
+            <select
+              id="tts-voice-select"
+              value={ttsVoice}
+              onChange={(e) => void handleChangeTtsVoice(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+            >
+              {TTS_VOICE_PRESETS.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
       </section>
 
       {/* Profiles & Backups */}

@@ -14,7 +14,7 @@ import {
   recordAttemptAndUpdateItem,
   saveReviewExercises,
 } from '../db/repository';
-import { getActiveApiKey } from '../domain/aiConfig';
+import { getActiveApiKey, getGeminiVoiceKey, isProfileTtsEnabled } from '../domain/aiConfig';
 import { getLanguageInfo } from '../domain/languages';
 import {
   createReviewSession,
@@ -27,7 +27,8 @@ import type { Course } from '../domain/types';
 
 export function ReviewPage() {
   const { courseId } = useParams<{ courseId: string }>();
-  const { db, aiService, activeProfile, isOnline, setStorageError } = useApp();
+  const { db, aiService, activeProfile, isOnline, speakLessonAudio, setStorageError } =
+    useApp();
   const navigate = useNavigate();
 
   const [course, setCourse] = useState<Course | null>(null);
@@ -201,6 +202,12 @@ export function ReviewPage() {
 
   if (!initialSession) return null;
 
+  const hdTtsReady = Boolean(
+    getGeminiVoiceKey(activeProfile) &&
+      isProfileTtsEnabled(activeProfile) &&
+      isOnline
+  );
+
   return (
     <ExerciseRunner
       initialSession={initialSession}
@@ -209,6 +216,8 @@ export function ReviewPage() {
       exitHref={`/course/${course.id}`}
       onRecordAnswer={handleRecordAnswer}
       onComplete={(stats) => setCompletedStats(stats)}
+      onSpeakText={speakLessonAudio}
+      voiceAvailableOverride={hdTtsReady ? true : undefined}
     />
   );
 }

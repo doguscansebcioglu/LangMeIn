@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   BookOpen,
+  History,
   KeyRound,
+  Mic,
   Play,
   Plus,
   RefreshCw,
@@ -17,6 +19,7 @@ import {
   getLessonBundle,
   listCoursesForProfile,
   listItemsForCourse,
+  listLessonsForCourse,
   updateCourseLevel,
 } from '../db/repository';
 import { CEFR_LEVELS, getLanguageInfo } from '../domain/languages';
@@ -24,6 +27,7 @@ import {
   getProfileAiProvider,
   getProviderDisplayName,
   hasActiveApiKey,
+  hasGeminiVoiceKey,
 } from '../domain/aiConfig';
 import type { CefrLevel, Course, Lesson, VocabItem } from '../domain/types';
 
@@ -39,6 +43,7 @@ export function CourseHomePage() {
     answeredCount: number;
     totalCount: number;
   } | null>(null);
+  const [lessons, setLessons] = useState<Lesson[]>([]);
   const [items, setItems] = useState<VocabItem[]>([]);
   const [dueCount, setDueCount] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -61,11 +66,13 @@ export function CourseHomePage() {
         return;
       }
 
-      const [pendingLesson, courseItems, dueItems] = await Promise.all([
-        getInProgressLesson(db, currentCourse.id),
-        listItemsForCourse(db, currentCourse.id),
-        getDueItemsForCourse(db, currentCourse.id, Date.now(), 100),
-      ]);
+      const [pendingLesson, courseLessons, courseItems, dueItems] =
+        await Promise.all([
+          getInProgressLesson(db, currentCourse.id),
+          listLessonsForCourse(db, currentCourse.id),
+          listItemsForCourse(db, currentCourse.id),
+          getDueItemsForCourse(db, currentCourse.id, Date.now(), 100),
+        ]);
 
       let pendingDetail: {
         lesson: Lesson;
@@ -86,6 +93,7 @@ export function CourseHomePage() {
       setCourses(allCourses);
       setCourse(currentCourse);
       setInProgress(pendingDetail);
+      setLessons(courseLessons);
       setItems(courseItems);
       setDueCount(dueItems.length);
     } catch (err) {
@@ -130,8 +138,20 @@ export function CourseHomePage() {
     getProfileAiProvider(activeProfile)
   );
   const hasApiKey = hasActiveApiKey(activeProfile);
+  const hasVoiceKey = hasGeminiVoiceKey(activeProfile);
   const canGenerate = hasApiKey && isOnline;
   const now = Date.now();
+
+  function formatStageLabel(lesson: Lesson): string {
+    if (lesson.status === 'completed' || lesson.stage === 'completed') {
+      return 'Completed';
+    }
+    if (lesson.stage === 'immerse') return 'Stage 1 · Immerse';
+    if (lesson.stage === 'explain') return 'Stage 2 · Explain';
+    if (lesson.stage === 'practice') return 'Stage 3 · Practice';
+    if (lesson.stage === 'speak') return 'Stage 4 · Speak';
+    return 'Practice';
+  }
 
   return (
     <div className="space-y-6">
@@ -217,8 +237,8 @@ export function CourseHomePage() {
               {inProgress.lesson.topic} ({inProgress.lesson.level})
             </h2>
             <p className="text-sm text-indigo-900/80">
-              {inProgress.answeredCount} / {inProgress.totalCount} exercises
-              answered
+              {formatStageLabel(inProgress.lesson)} · {inProgress.answeredCount}{' '}
+              / {inProgress.totalCount} exercises answered
             </p>
           </div>
           <Link
@@ -232,7 +252,7 @@ export function CourseHomePage() {
       )}
 
       {/* Primary Action Cards */}
-      <div className="grid sm:grid-cols-2 gap-4">
+      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
         <div className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 text-emerald-700 font-semibold">
@@ -269,8 +289,8 @@ export function CourseHomePage() {
               <span>New lesson</span>
             </div>
             <p className="text-sm text-slate-600 mt-1.5">
-              Pick a suggested {course.level} topic or enter your own for 8 new
-              words and 10 active-recall exercises.
+              Guided 4-stage lesson: dialogue immersion, grammar coaching,
+              active recall, and live roleplay.
             </p>
           </div>
 
@@ -298,7 +318,80 @@ export function CourseHomePage() {
             </div>
           )}
         </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col justify-between gap-4 sm:col-span-2 lg:col-span-1">
+          <div>
+            <div className="flex items-center gap-2 text-violet-700 font-semibold">
+              <Mic className="w-5 h-5" />
+              <span>Live AI Teacher</span>
+            </div>
+            <p className="text-sm text-slate-600 mt-1.5">
+              Real-time voice conversation in {langInfo.name} — choose Bilingual
+              Coach or Full Immersion mode.
+            </p>
+          </div>
+
+          {hasVoiceKey && isOnline ? (
+            <Link
+              to={`/course/${course.id}/live-teacher`}
+              className="inline-flex items-center justify-center rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-violet-700"
+            >
+              Speak with AI Teacher
+            </Link>
+          ) : !hasVoiceKey ? (
+            <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900 flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5">
+                <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                Gemini key required
+              </span>
+              <Link to="/settings" className="font-semibold underline">
+                Open Settings
+              </Link>
+            </div>
+          ) : (
+            <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900 flex items-center gap-1.5">
+              <WifiOff className="w-3.5 h-3.5 shrink-0" />
+              <span>Connect to the internet for live voice.</span>
+            </div>
+          )}
+        </div>
       </div>
+
+      {/* Lessons History */}
+      {lessons.length > 0 && (
+        <section className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-3">
+          <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
+            <History className="w-5 h-5 text-slate-600" />
+            <span>Lessons ({lessons.length})</span>
+          </h2>
+          <div className="divide-y divide-slate-100">
+            {lessons.map((lesson) => (
+              <div
+                key={lesson.id}
+                className="py-2.5 flex items-center justify-between gap-3"
+              >
+                <div>
+                  <div className="font-medium text-slate-900">
+                    {lesson.topic}{' '}
+                    <span className="text-xs text-slate-500">
+                      ({lesson.level})
+                    </span>
+                  </div>
+                  <div className="text-xs text-slate-500">
+                    {formatStageLabel(lesson)}
+                  </div>
+                </div>
+                <Link
+                  to={`/lesson/${lesson.id}`}
+                  className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+                >
+                  Open
+                </Link>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Vocabulary list */}
       <section className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-4">

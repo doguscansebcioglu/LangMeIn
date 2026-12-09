@@ -6,6 +6,7 @@ import { listCoursesForProfile } from './db/repository';
 import { AddLanguagePage } from './pages/AddLanguagePage';
 import { CourseHomePage } from './pages/CourseHomePage';
 import { LessonPage } from './pages/LessonPage';
+import { LiveTeacherPage } from './pages/LiveTeacherPage';
 import { NewLessonPage } from './pages/NewLessonPage';
 import { OnboardingPage } from './pages/OnboardingPage';
 import { PlacementPage } from './pages/PlacementPage';
@@ -122,6 +123,14 @@ export function AppRoutes() {
           element={
             <RequireProfile>
               <ReviewPage />
+            </RequireProfile>
+          }
+        />
+        <Route
+          path="/course/:courseId/live-teacher"
+          element={
+            <RequireProfile>
+              <LiveTeacherPage />
             </RequireProfile>
           }
         />

@@ -244,4 +244,135 @@ describe('NewLessonPage + LessonPage flow', () => {
     expect(lessons).toHaveLength(1);
     expect(lessons[0].status).toBe('completed');
   });
+
+  it('guides through v2 4-stage flow (Immerse -> Explain -> Practice -> Speak) and marks completed after Stage 4', async () => {
+    const db = freshDb();
+    const p = await createProfile(db, { name: 'Leo', nativeLanguage: 'en' });
+    await updateProfileApiKey(db, p.id, 'valid-key');
+    const c = await createCourse(db, {
+      profileId: p.id,
+      targetLanguage: 'es',
+      level: 'A2',
+      placementDone: true,
+    });
+
+    const v2Lesson: GeneratedLesson = {
+      ...makeMockLesson(),
+      dialogue: {
+        title: 'Cafe Morning',
+        setting: 'Ordering a coffee at a sunny terrace',
+        lines: [
+          { speaker: 'Barista', text: 'Buenos dias, w0', translation: 'Good morning, t0' },
+          { speaker: 'Leo', text: 'Hola, w1 por favor', translation: 'Hello, t1 please' },
+          { speaker: 'Barista', text: 'Claro, w2', translation: 'Sure, t2' },
+          { speaker: 'Leo', text: 'Gracias, w3', translation: 'Thanks, t3' },
+        ],
+      },
+      teachingNotes: {
+        overview: 'Polite cafe ordering focuses on soft requests.',
+        patterns: [
+          {
+            title: 'Using por favor at the end',
+            explanation: 'Softens requests just like in English.',
+            example: 'Un cafe por favor.',
+          },
+        ],
+        culturalTip: 'Greet the barista before stating your order.',
+      },
+      roleplayPrompt: {
+        scenario: 'Morning coffee order in Madrid',
+        teacherRole: 'Friendly barista',
+        learnerGoal: 'Order a coffee and ask for the bill',
+      },
+    };
+
+    const aiService: AiService = {
+      validateApiKey: vi.fn(),
+      generatePlacementTest: vi.fn(),
+      generateLesson: vi.fn().mockResolvedValue(v2Lesson),
+      generateReviewExercises: vi.fn(),
+    };
+
+    const user = userEvent.setup();
+
+    render(
+      <AppProvider
+        db={db}
+        aiService={aiService}
+        initialOnline={true}
+        initialActiveProfileId={p.id}
+      >
+        <MemoryRouter initialEntries={[`/course/${c.id}/new-lesson`]}>
+          <Routes>
+            <Route
+              path="/course/:courseId/new-lesson"
+              element={<NewLessonPage />}
+            />
+            <Route path="/lesson/:lessonId" element={<LessonPage />} />
+            <Route path="/settings" element={<div>Settings Screen</div>} />
+            <Route path="/course/:courseId" element={<div>Course Home</div>} />
+          </Routes>
+        </MemoryRouter>
+      </AppProvider>
+    );
+
+    await user.click(
+      await screen.findByRole('button', { name: /ordering at a restaurant/i })
+    );
+    await user.click(screen.getByRole('button', { name: /generate lesson/i }));
+
+    // Stage 1: Immerse
+    expect(await screen.findByText('Cafe Morning')).toBeInTheDocument();
+    expect(screen.getByText('Buenos dias, w0')).toBeInTheDocument();
+    expect(screen.queryByText('Good morning, t0')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /show all translations/i }));
+    expect(screen.getByText('Good morning, t0')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /continue to explanation/i }));
+
+    // Stage 2: Explain & Notice
+    expect(
+      await screen.findByText(/Polite cafe ordering focuses on soft requests/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Using por favor at the end/i)).toBeInTheDocument();
+    expect(screen.getByText(/Greet the barista/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /start practice/i }));
+
+    // Stage 3: Practice (10 exercises)
+    await screen.findByText(/1 \/ 10/);
+    for (let idx = 0; idx < 10; idx += 1) {
+      const ex = v2Lesson.exercises[idx];
+      if (ex.payload.type === 'multiple_choice') {
+        await user.click(
+          screen.getByRole('button', { name: ex.payload.options[0] })
+        );
+      } else {
+        const input = screen.getByLabelText(/your answer/i);
+        await user.type(input, ex.payload.acceptedAnswers[0]);
+      }
+      await user.click(screen.getByRole('button', { name: /check/i }));
+      await user.click(await screen.findByRole('button', { name: /continue/i }));
+    }
+
+    // Should now move to Stage 4 (Speak) while keeping status 'in_progress' until finished
+    expect(
+      await screen.findByText(/Morning coffee order in Madrid/i)
+    ).toBeInTheDocument();
+    let storedLessons = await db.lessons.toArray();
+    expect(storedLessons[0].status).toBe('in_progress');
+    expect(storedLessons[0].stage).toBe('speak');
+
+    // Stepper tab allows jumping back to Explain anytime
+    await user.click(screen.getByRole('button', { name: /2\. explain/i }));
+    expect(
+      await screen.findByText(/Polite cafe ordering focuses on soft requests/i)
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /4\. speak/i }));
+
+    await user.click(await screen.findByRole('button', { name: /finish lesson/i }));
+    storedLessons = await db.lessons.toArray();
+    expect(storedLessons[0].status).toBe('completed');
+    expect(storedLessons[0].stage).toBe('completed');
+  });
 });

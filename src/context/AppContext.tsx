@@ -10,11 +10,16 @@ import {
 import { db as defaultDb, type LangMeInDB } from '../db/database';
 import { listProfiles } from '../db/repository';
 import {
+  getGeminiVoiceKey,
   getProfileAiProvider,
+  getProfileGeminiModel,
   getProfileOpenRouterModel,
+  getProfileTtsVoice,
+  isProfileTtsEnabled,
 } from '../domain/aiConfig';
-import type { AiProvider, Profile } from '../domain/types';
+import type { AiProvider, LanguageCode, Profile } from '../domain/types';
 import { createGeminiService, type AiService } from '../services/geminiClient';
+import { speakWithFallback } from '../services/geminiTts';
 import { createOpenRouterService } from '../services/openRouterClient';
 
 const ACTIVE_PROFILE_STORAGE_KEY = 'langmein:activeProfileId';
@@ -44,8 +49,13 @@ export interface AppContextValue {
   aiService: AiService;
   getAiServiceForProvider: (
     provider: AiProvider,
-    openRouterModel?: string
+    modelOverride?: string
   ) => AiService;
+  speakLessonAudio: (
+    text: string,
+    langCode: LanguageCode,
+    rate?: number
+  ) => Promise<void>;
   profiles: Profile[];
   activeProfile: Profile | null;
   activeProfileId: string | null;
@@ -153,26 +163,55 @@ export function AppProvider({
   );
 
   const activeProvider = getProfileAiProvider(activeProfile);
+  const activeGeminiModel = getProfileGeminiModel(activeProfile);
   const activeOpenRouterModel = getProfileOpenRouterModel(activeProfile);
 
   const getAiServiceForProvider = useCallback(
-    (provider: AiProvider, openRouterModel?: string): AiService => {
+    (provider: AiProvider, modelOverride?: string): AiService => {
       if (providedAiService) {
         return providedAiService;
       }
       if (provider === 'openrouter') {
         return createOpenRouterService(undefined, {
-          model: openRouterModel ?? activeOpenRouterModel,
+          model: modelOverride ?? activeOpenRouterModel,
         });
       }
-      return createGeminiService();
+      return createGeminiService(undefined, {
+        model: modelOverride ?? activeGeminiModel,
+      });
     },
-    [providedAiService, activeOpenRouterModel]
+    [providedAiService, activeGeminiModel, activeOpenRouterModel]
   );
 
   const aiService = useMemo(
-    () => getAiServiceForProvider(activeProvider, activeOpenRouterModel),
-    [getAiServiceForProvider, activeProvider, activeOpenRouterModel]
+    () =>
+      getAiServiceForProvider(
+        activeProvider,
+        activeProvider === 'openrouter'
+          ? activeOpenRouterModel
+          : activeGeminiModel
+      ),
+    [
+      getAiServiceForProvider,
+      activeProvider,
+      activeGeminiModel,
+      activeOpenRouterModel,
+    ]
+  );
+
+  const speakLessonAudio = useCallback(
+    async (text: string, langCode: LanguageCode, rate = 1) => {
+      await speakWithFallback(db, {
+        text,
+        langCode,
+        geminiApiKey: getGeminiVoiceKey(activeProfile),
+        ttsEnabled: isProfileTtsEnabled(activeProfile),
+        ttsVoice: getProfileTtsVoice(activeProfile),
+        isOnline,
+        rate,
+      });
+    },
+    [db, activeProfile, isOnline]
   );
 
   const clearStorageError = useCallback(() => setStorageError(null), []);
@@ -182,6 +221,7 @@ export function AppProvider({
       db,
       aiService,
       getAiServiceForProvider,
+      speakLessonAudio,
       profiles,
       activeProfile,
       activeProfileId,
@@ -197,6 +237,7 @@ export function AppProvider({
       db,
       aiService,
       getAiServiceForProvider,
+      speakLessonAudio,
       profiles,
       activeProfile,
       activeProfileId,

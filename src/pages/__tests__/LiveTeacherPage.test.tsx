@@ -1,0 +1,157 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { AppProvider } from '../../context/AppContext';
+import { createDatabase, type LangMeInDB } from '../../db/database';
+import {
+  createCourse,
+  createProfile,
+  updateProfileApiKey,
+} from '../../db/repository';
+import type { AiService } from '../../services/geminiClient';
+import * as liveClient from '../../services/geminiLiveClient';
+import { LiveTeacherPage } from '../LiveTeacherPage';
+
+describe('LiveTeacherPage', () => {
+  const dbs: LangMeInDB[] = [];
+
+  function freshDb() {
+    const db = createDatabase(`test-live-${crypto.randomUUID()}`);
+    dbs.push(db);
+    return db;
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  afterEach(async () => {
+    await Promise.all(dbs.map((db) => db.delete()));
+    dbs.length = 0;
+  });
+
+  const noopAiService: AiService = {
+    validateApiKey: vi.fn(),
+    generatePlacementTest: vi.fn(),
+    generateLesson: vi.fn(),
+    generateReviewExercises: vi.fn(),
+  };
+
+  it('prompts for Gemini key when none is saved and links to Settings', async () => {
+    const db = freshDb();
+    const p = await createProfile(db, { name: 'Ada', nativeLanguage: 'en' });
+    const c = await createCourse(db, {
+      profileId: p.id,
+      targetLanguage: 'es',
+      level: 'A1',
+      placementDone: true,
+    });
+
+    render(
+      <AppProvider
+        db={db}
+        aiService={noopAiService}
+        initialOnline={true}
+        initialActiveProfileId={p.id}
+      >
+        <MemoryRouter initialEntries={[`/course/${c.id}/live-teacher`]}>
+          <Routes>
+            <Route
+              path="/course/:courseId/live-teacher"
+              element={<LiveTeacherPage />}
+            />
+            <Route path="/settings" element={<div>Settings Page</div>} />
+          </Routes>
+        </MemoryRouter>
+      </AppProvider>
+    );
+
+    expect(await screen.findByText(/gemini api key required/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /open settings/i })).toHaveAttribute(
+      'href',
+      '/settings'
+    );
+  });
+
+  it('connects live teacher in Bilingual Coach vs Immersion mode and supports text replies without mic', async () => {
+    const db = freshDb();
+    const p = await createProfile(db, { name: 'Ada', nativeLanguage: 'tr' });
+    await updateProfileApiKey(db, p.id, 'gem-live-test');
+    const c = await createCourse(db, {
+      profileId: p.id,
+      targetLanguage: 'es',
+      level: 'A2',
+      placementDone: true,
+    });
+
+    const sendTextMock = vi.fn();
+    const closeMock = vi.fn();
+    const connectSpy = vi
+      .spyOn(liveClient, 'connectLiveTeacher')
+      .mockImplementation(async (_params, callbacks) => {
+        callbacks.onOpen?.();
+        callbacks.onOutputTranscript?.('¡Hola! ¿Cómo estás hoy?', true);
+        return {
+          sendAudioChunk: vi.fn(),
+          endAudioStream: vi.fn(),
+          sendText: sendTextMock,
+          close: closeMock,
+        };
+      });
+
+    const user = userEvent.setup();
+
+    render(
+      <AppProvider
+        db={db}
+        aiService={noopAiService}
+        initialOnline={true}
+        initialActiveProfileId={p.id}
+      >
+        <MemoryRouter initialEntries={[`/course/${c.id}/live-teacher`]}>
+          <Routes>
+            <Route
+              path="/course/:courseId/live-teacher"
+              element={<LiveTeacherPage />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </AppProvider>
+    );
+
+    expect(
+      await screen.findByRole('button', { name: /guided bilingual coach/i })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /full immersion roleplay/i })
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /ordering coffee/i }));
+    await user.click(
+      screen.getByRole('button', { name: /start live teacher/i })
+    );
+
+    await waitFor(() => {
+      expect(connectSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(connectSpy.mock.calls[0][0].systemInstruction).toContain('Turkish');
+    expect(connectSpy.mock.calls[0][0].systemInstruction).toContain(
+      'Ordering coffee'
+    );
+
+    expect(
+      await screen.findByText('¡Hola! ¿Cómo estás hoy?')
+    ).toBeInTheDocument();
+    // In jsdom navigator.mediaDevices is unavailable, so HTTP/mic warning + text fallback should appear
+    expect(
+      screen.getByText(/microphone capture requires https/i)
+    ).toBeInTheDocument();
+
+    const textBox = screen.getByLabelText(/reply to teacher/i);
+    await user.type(textBox, 'Un cafe por favor');
+    await user.click(screen.getByRole('button', { name: /send/i }));
+    expect(sendTextMock).toHaveBeenCalledWith('Un cafe por favor');
+    expect(await screen.findByText('Un cafe por favor')).toBeInTheDocument();
+  });
+});

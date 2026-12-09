@@ -43,6 +43,11 @@ export interface ExerciseRunnerProps {
     outcome: ExerciseAnswerOutcome
   ) => Promise<void> | void;
   onComplete: (stats: SessionStats) => Promise<void> | void;
+  onSpeakText?: (
+    text: string,
+    langCode: LanguageCode,
+    rate?: number
+  ) => Promise<void> | void;
   voiceAvailableOverride?: boolean;
 }
 
@@ -64,8 +69,16 @@ export function ExerciseRunner({
   exitHref,
   onRecordAnswer,
   onComplete,
+  onSpeakText,
   voiceAvailableOverride,
 }: ExerciseRunnerProps) {
+  function playAudio(text: string, rate = 1) {
+    if (onSpeakText) {
+      void onSpeakText(text, targetLanguage, rate);
+    } else {
+      speakText(text, targetLanguage, rate);
+    }
+  }
   const [session, setSession] = useState<SessionState>(initialSession);
   const [voiceAvailable, setVoiceAvailable] = useState<boolean>(() =>
     voiceAvailableOverride !== undefined
@@ -341,7 +354,7 @@ export function ExerciseRunner({
               <div className="flex flex-wrap gap-2.5">
                 <button
                   type="button"
-                  onClick={() => speakText(payload.spokenText, targetLanguage, 1)}
+                  onClick={() => playAudio(payload.spokenText, 1)}
                   className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700"
                 >
                   <Volume2 className="w-4 h-4" />
@@ -349,9 +362,7 @@ export function ExerciseRunner({
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    speakText(payload.spokenText, targetLanguage, 0.7)
-                  }
+                  onClick={() => playAudio(payload.spokenText, 0.7)}
                   className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
                 >
                   <span>Slow (0.7x)</span>

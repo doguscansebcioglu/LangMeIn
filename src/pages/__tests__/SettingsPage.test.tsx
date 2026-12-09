@@ -279,4 +279,61 @@ describe('SettingsPage', () => {
       expect(profiles.map((p) => p.name)).toContain('Restored');
     });
   });
+
+  it('saves Gemini Free Tier model choice, HD TTS toggle/voice, and optional Gemini voice key under OpenRouter', async () => {
+    const db = freshDb();
+    const profile = await createProfile(db, { name: 'Mia', nativeLanguage: 'en' });
+    const aiService: AiService = {
+      validateApiKey: vi.fn().mockResolvedValue({ ok: true }),
+      generatePlacementTest: vi.fn(),
+      generateLesson: vi.fn(),
+      generateReviewExercises: vi.fn(),
+    };
+    const user = userEvent.setup();
+
+    render(
+      <AppProvider
+        db={db}
+        aiService={aiService}
+        initialOnline={true}
+        initialActiveProfileId={profile.id}
+      >
+        <MemoryRouter initialEntries={['/settings']}>
+          <Routes>
+            <Route path="/settings" element={<SettingsPage />} />
+          </Routes>
+        </MemoryRouter>
+      </AppProvider>
+    );
+
+    const modelSelect = await screen.findByLabelText(/gemini lesson model/i);
+    await user.selectOptions(modelSelect, 'gemini-3.5-flash-lite');
+    await user.click(screen.getByRole('button', { name: /save gemini model/i }));
+
+    await waitFor(async () => {
+      expect((await getProfile(db, profile.id))?.geminiModel).toBe(
+        'gemini-3.5-flash-lite'
+      );
+    });
+
+    const ttsToggle = screen.getByLabelText(/use gemini hd voice/i);
+    await user.click(ttsToggle);
+    const voiceSelect = screen.getByLabelText(/teacher voice/i);
+    await user.selectOptions(voiceSelect, 'Kore');
+
+    await waitFor(async () => {
+      const p = await getProfile(db, profile.id);
+      expect(p?.ttsEnabled).toBe(false);
+      expect(p?.ttsVoice).toBe('Kore');
+    });
+
+    await user.click(screen.getByRole('button', { name: /openrouter/i }));
+    const voiceKeyInput = await screen.findByLabelText(/gemini voice & audio key/i);
+    await user.type(voiceKeyInput, 'gem-voice-123');
+    await user.click(screen.getByRole('button', { name: /save voice key/i }));
+
+    await waitFor(async () => {
+      expect((await getProfile(db, profile.id))?.apiKey).toBe('gem-voice-123');
+    });
+  });
 });
